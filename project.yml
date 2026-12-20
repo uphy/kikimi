@@ -34,6 +34,10 @@ packages:
   SpeechSwift:
     url: https://github.com/soniqo/speech-swift.git
     branch: main
+  # Haas-ja-v1.5 Core ML runtime for the optional second-pass batch decode (docs/design/51-*).
+  # Vendored because upstream puts Package.swift under ondevice/coreml/swift/ and has no tags yet.
+  HaasCoreML:
+    path: Vendor/HaasCoreML
 
 targets:
   Kikimi:
@@ -110,6 +114,8 @@ targets:
         product: KeyboardShortcuts
       - package: SpeechSwift
         product: Qwen3ASR
+      - package: HaasCoreML
+        product: HaasCoreML
   KikimiTests:
     type: bundle.unit-test
     platform: macOS

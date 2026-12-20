@@ -30,12 +30,18 @@ enum BatchModelDownload {
     /// `TranscriptPipeline.defaultBatchDecoderAcquire`'s dispatch so Settings can never report on
     /// a different model than the one a recording would load.
     enum Target {
+        case haas(HaasVariant)
         case qwen3(Qwen3Variant)
         /// Parakeet still picks its variant by language (`BatchAsrDecoder.resolveModelVersion`).
         case parakeet(AsrModelVersion)
     }
 
     static func target(batchModel: String, language: String) -> Target {
+        #if canImport(HaasCoreML)
+        if let variant = HaasVariant(rawValue: batchModel) {
+            return .haas(variant)
+        }
+        #endif
         #if canImport(Qwen3ASR)
         if let variant = Qwen3Variant(rawValue: batchModel) {
             return .qwen3(variant)
@@ -44,11 +50,14 @@ enum BatchModelDownload {
         return .parakeet(BatchAsrDecoder.resolveModelVersion(language: language))
     }
 
-    /// Where the weights live. The two engines use different caches -- speech-swift keeps its own
-    /// under `~/Library/Caches`, FluidAudio under `~/Library/Application Support` -- so this asks
-    /// each library rather than hardcoding a shared root.
+    /// Where the weights live. The engines use different caches -- Haas keeps its own under
+    /// `~/Library/Caches/haas-coreml`, speech-swift under `~/Library/Caches/qwen3-speech`, and
+    /// FluidAudio under `~/Library/Application Support` -- so this asks each library rather than
+    /// hardcoding a shared root.
     static func cacheDirectory(for target: Target) -> URL? {
         switch target {
+        case .haas(let variant):
+            return variant.cacheDirectory
         case .qwen3(let variant):
             guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
                 return nil
@@ -63,13 +72,15 @@ enum BatchModelDownload {
 
     /// Whether the weights are already on disk and usable.
     ///
-    /// For Qwen3 this checks the weight file's size, not just the directory: an interrupted
-    /// download leaves the directory and its small JSON companions behind, and reporting that as
-    /// "ready" would send someone into a meeting still expecting a mid-session fetch. FluidAudio
-    /// ships its own equivalent check, so that one is used rather than duplicated.
+    /// For Qwen3 and Haas this checks the weight file's size, not just the directory: an
+    /// interrupted download leaves the directory and its small JSON companions behind, and
+    /// reporting that as "ready" would send someone into a meeting still expecting a mid-session
+    /// fetch. FluidAudio ships its own equivalent check, so that one is used rather than duplicated.
     static func isDownloaded(_ target: Target) -> Bool {
         guard let dir = cacheDirectory(for: target) else { return false }
         switch target {
+        case .haas:
+            return HaasVariant.isDownloaded(at: dir)
         case .qwen3:
             let weights = dir.appendingPathComponent("model.safetensors")
             guard let size = try? FileManager.default
@@ -100,6 +111,9 @@ enum BatchModelDownload {
     /// subtag), so the list follows whatever the STT section currently has.
     static func allTargets(language: String) -> [(label: String, target: Target)] {
         var targets: [(String, Target)] = []
+        #if canImport(HaasCoreML)
+        targets += HaasVariant.allCases.map { ($0.displayName, Target.haas($0)) }
+        #endif
         #if canImport(Qwen3ASR)
         targets += Qwen3Variant.allCases.map { ($0.displayName, Target.qwen3($0)) }
         #endif
@@ -149,6 +163,7 @@ enum BatchModelDownload {
     /// comparison only ever needs to say "same model", so it is spelled out.
     private static func isSameKind(_ lhs: Target, _ rhs: Target) -> Bool {
         switch (lhs, rhs) {
+        case (.haas(let a), .haas(let b)): return a == b
         case (.qwen3(let a), .qwen3(let b)): return a == b
         case (.parakeet(let a), .parakeet(let b)): return a == b
         default: return false
@@ -167,6 +182,14 @@ enum BatchModelDownload {
         onProgress: @escaping @Sendable (Double, String) -> Void
     ) async throws {
         switch target {
+        case .haas(let variant):
+            #if canImport(HaasCoreML)
+            logger.info("downloading \(variant.folderName, privacy: .public)")
+            try await HaasModelDownload.download(variant: variant, onProgress: onProgress)
+            logger.info("downloaded \(variant.folderName, privacy: .public)")
+            #else
+            throw BatchModelDownloadError.haasUnavailableInThisBuild
+            #endif
         case .qwen3(let variant):
             #if canImport(Qwen3ASR)
             logger.info("downloading \(variant.modelId, privacy: .public)")
@@ -194,13 +217,16 @@ enum BatchModelDownload {
 
 /// Separate from the enum so the `#else` branch above can throw something typed.
 enum BatchModelDownloadError: LocalizedError {
-    /// The SwiftPM build links no MLX (design 45 §4), so there is nothing to download.
+    /// The SwiftPM build links no MLX / HaasCoreML (design 45 §4, design 51 H5).
     case unavailableInThisBuild
+    case haasUnavailableInThisBuild
 
     var errorDescription: String? {
         switch self {
         case .unavailableInThisBuild:
             return "このビルドでは Qwen3 モデルを利用できません（Xcode ビルドが必要です）"
+        case .haasUnavailableInThisBuild:
+            return "このビルドでは Haas モデルを利用できません（Xcode ビルドが必要です）"
         }
     }
 }

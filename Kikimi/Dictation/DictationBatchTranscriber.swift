@@ -1,5 +1,6 @@
 import FluidAudio
 import Foundation
+import OSLog
 
 // MARK: - DictationBatchTranscribing
 
@@ -42,11 +43,24 @@ struct DictationBatchTranscriber: DictationBatchTranscribing {
     private let decoder: any SttBatchDecoding
     private let release: @Sendable () -> Void
 
+    private static let logger = Logger(subsystem: "io.github.uphy.Kikimi", category: "DictationBatchTranscriber")
+
     /// Resolves `batchModel` (+ the *resolved* dictation language -- `resolveSttEngineConfig`'s
     /// output, never the raw `dictation.language`) to a decoder and acquires it from the matching
     /// shared pool. Mirrors `TranscriptPipeline.defaultBatchDecoderAcquire`, so the meeting and
     /// dictation share one warm instance whenever they point at the same model (design 33 MT7).
     static func make(language: String, batchModel: String) async throws -> DictationBatchTranscriber {
+        #if canImport(HaasCoreML)
+        if let variant = HaasVariant(rawValue: batchModel) {
+            if HaasVariant.isNonJapaneseLanguage(language) {
+                logger.warning(
+                    "dictation.batch_model=\(batchModel, privacy: .public) is Japanese-only but language=\(language, privacy: .public)"
+                )
+            }
+            let lease = try await HaasBatchDecoderPool.shared.acquire(variant: variant)
+            return DictationBatchTranscriber(decoder: lease.decoder, release: lease.release)
+        }
+        #endif
         #if canImport(Qwen3ASR)
         if let variant = Qwen3Variant(rawValue: batchModel) {
             let lease = try await Qwen3BatchDecoderPool.shared.acquire(

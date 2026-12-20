@@ -18,10 +18,13 @@ struct BatchModelSection: View {
         Picker("再認識モデル", selection: appConfig.binding(\.stt.batchModel)) {
             Text("Qwen3-ASR 1.7B（高精度・推奨）").tag(Qwen3Variant.large.rawValue)
             Text("Qwen3-ASR 0.6B（軽量）").tag(Qwen3Variant.small.rawValue)
+            Text("Haas-ja-v1.5 FP16（高速・日本語専用）").tag(HaasVariant.fp16.rawValue)
+            Text("Haas-ja-v1.5 INT8（軽量・日本語専用）").tag(HaasVariant.int8.rawValue)
             Text("Parakeet 日本語（旧既定）").tag(SttConfig.parakeetBatchModel)
         }
         .help(
             "録音開始時に固定されます。録音中の変更は次の録音から反映されます。"
+                + "Haas-ja-v1.5 は日本語専用（Core ML、Mac では FP16 推奨）。"
                 + "Parakeet は語の取りこぼしが多く、英語の固有名詞をカタカナ化します"
         )
 

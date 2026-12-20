@@ -8,7 +8,7 @@
 
 - **Haas-ja-v1.5** は Third Intelligence, Inc. が 2026-12-18 に公開した Apache 2.0 の日本語 ASR モデル（629.0M パラメータ）。公式に **Apple Silicon 向けの `HaasCoreML` Swift パッケージ（外部依存ゼロ・macOS 15+）** と **Core ML モデル（FP16 1.3 GB / INT8 684 MB）** が配布されている。
 - 公式ベンチマーク（Apple M5 Max、`asr-ja-bench v2.0`）では Core ML FP16 が **CER strict 5.12% / RTFx 331.5**（約 RTF 0.0030）、INT8 が **CER strict 5.12% / RTFx 318.7** と、現行の Qwen3-ASR 1.7B/8bit（M4 Pro 実測 RTF 0.0461 ≈ RTFx 21.7）より桁違いに高速な可能性がある。また `verbatim` / `intended` モード、ストリーミング、フォーカスモード、カスタム語彙を 1 モデルに統合している。
-- **推奨方針**: 本体の既定変更や一段目ストリーミング置換にいきなり進まず、**(1) `tools/asr-eval/` で `haas-coreml` CLI を使って実会議音声 23 本を比較評価** → **(2) 有望なら二段目バッチデコーダ（`SttBatchDecoding`）の追加選択肢として組み込む（案 A）** → **(3) 一段目置換（案 B）やカスタム語彙・フォーカスモード（案 D）は実運用結果を見て別設計で判断**。
+- **推奨方針（2026-12-20 更新）**: 利用者が限られる個人ツールであり、既存モデル（`qwen3-1.7b` / `parakeet-ja`）を退路として残せば戻すコストがほぼゼロのため、独立した事前評価ゲート（0.5 日）は挟まず、**そのまま二段目バッチデコーダ（案 A）として詳細設計・実装して実運用で比較する**（設計: [`docs/design/51-haas-batch-decode.md`](design/51-haas-batch-decode.md)）。一段目置換（案 B）やカスタム語彙・フォーカスモード（案 D）は案 A の実データ出力を見てから別設計で判断する。
 - 組み込み時の最大の技術的論点は、**`third-intelligence/Haas-ASR` の `Package.swift` がリポジトリルートではなく `ondevice/coreml/swift/` にあり、GitHub release/tag も未作成**であること、および **`HaasCoreML` がモデルダウンロード機能を持たない**ことである。
 
 ---
@@ -238,22 +238,15 @@ Core ML 版の各フォルダには `config.json`、`decoder.bin`（25 MB, FP32�
 
 ---
 
-## 5. 推奨アクション
+## 5. 推奨アクション（2026-12-20 更新）
 
-1. **Step 1: 実会議音声での事前評価（本体変更なし・0.5 日）**
-   - `third-intelligence/Haas-ASR` の `ondevice/coreml/swift` で `haas-coreml` CLI をビルドし、`third-intelligence/Haas-ja-v1.5-CoreML`（`Haas-ja-v1.5-fp16`）をローカル取得する。
-   - `tools/asr-eval/runners/` に `haas_coreml.sh` を追加し、既存 23 本（550 秒）で以下を計測・比較する:
-     - 総文字数（無音明け欠落の有無）
-     - 英語技術用語・固有名詞（`AWS`, `Airflow`, 人名等）の表記
-     - M4 Pro での実測 RTF（`fp16` + `cpuAndGPU`、`int8` + `cpuAndNeuralEngine`）
-     - `verbatim` vs `intended` の出力差（特に句読点とフィラー）
-     - 参考: `glossary` 相当の `--word` を与えたときの変化
-   - 合格基準（案）: Qwen3 1.7B/8bit と同等以上の文字数・技術用語維持が確認でき、RTF が明確に高速であること。
-2. **Step 2: 合格なら案 A（二段目バッチデコーダ追加・2〜3 日）を設計・実装**
-   - `docs/design/NN-haas-batch-decode.md` を起草し、`stt.batch_model` / `dictation.batch_model` に `haas-ja-fp16`（必要なら `haas-ja-int8`）を追加する。
-   - **既定値は当面維持**（会議: `qwen3-1.7b`、ディクテーション: `parakeet-ja`）し、実戦会議・日常ディクテーションで検証した後に既定切替を判断する。
-   - 特にディクテーションは、RTFx 300+ なら Parakeet 並の低遅延で高精度が期待できる最有力候補。
-3. **Step 3: 案 B（一段目置換）・案 D（カスタム語彙・フォーカスモード）は別設計で判断**
+個人ツールであり既存モデルを退路として残せるため、事前評価を独立したゲートにはせず、以下の方針で進める。
+
+1. **Step 1: 案 A（二段目バッチデコーダ追加）をそのまま設計・実装**
+   - [`docs/design/51-haas-batch-decode.md`](design/51-haas-batch-decode.md) に沿い、`stt.batch_model` / `dictation.batch_model` に `haas-ja-fp16` / `haas-ja-int8` を追加する。
+   - **既定値は当面維持**（会議: `qwen3-1.7b`、ディクテーション: `parakeet-ja`）し、実戦会議・日常ディクテーションで切り替えて比較する。
+   - 英語技術用語（`AWS`, `Airflow` 等）や無音明け欠落の差は、実運用および必要に応じた `tools/asr-eval/` 比較で確認する。
+2. **Step 2: 案 B（一段目置換）・案 D（カスタム語彙・フォーカスモード）は別設計で判断**
    - 案 A で実会議精度が十分に確認できたら、Nemotron 置換による二段構成の単純化や、ディクテーションでの自分専用声紋（ReDimNet2）＋ `intended` モードの採用を検討する。
 
 ---
