@@ -228,6 +228,9 @@ extension DictationController {
             // `refineFields` additionally carries this utterance's `entry.json` refinement
             // bookkeeping (`docs/design/29-dictation-history.md` §3.2/§4.4).
             let refineFields = await self.refineForHistory(rawText: trimmedRaw, config: config, capturedTarget: capturedTarget)
+            // design 53 RL3: kept whether or not the insertion below lands, so the re-insert
+            // hotkey can recover an utterance that the focus swallowed.
+            self.lastConfirmedText = refineFields.finalText
 
             self.setState(.inserting)
             let outcome = self.inserter.insert(text: refineFields.finalText, capturedTarget: capturedTarget, method: config.insertMethod)

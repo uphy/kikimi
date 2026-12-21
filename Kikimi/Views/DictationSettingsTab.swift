@@ -42,6 +42,8 @@ struct DictationSettingsTab: View {
 
             if appConfig.data.dictation.enabled {
                 KeyboardShortcuts.Recorder("ホットキー:", name: .dictate)
+                // design 53 RL1: recovers an utterance the focus swallowed.
+                KeyboardShortcuts.Recorder("直前の入力を貼り直す:", name: .dictationReinsertLast)
 
                 Picker("挿入方式", selection: insertMethodBinding) {
                     Text("クリップボード（既定）").tag(DictationInsertMethod.pasteboard)
