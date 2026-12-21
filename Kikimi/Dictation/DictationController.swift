@@ -48,6 +48,11 @@ final class DictationController: ObservableObject {
     /// load failure, toggled off -- degrades that utterance to the streaming raw (TP2), never blocks.
     /// `internal`: also read by `DictationController+Gesture.swift`'s `decodeBatchIfEnabled`.
     var batchTranscriber: (any DictationBatchTranscribing)?
+    /// The `(batch_model, resolved language)` that `batchTranscriber` was built for. Compared with
+    /// the live config on every subscription tick so a Settings change of `dictation.batch_model`
+    /// (or of the language it resolves against) swaps the warm decoder immediately instead of
+    /// silently keeping the launch-time model until the next restart.
+    private var batchTranscriberSpec: BatchDecoderSpec?
     /// `internal`: set/cleared by `handleHotkeyDown()`/`handleHotkeyUp()` (`+Gesture.swift`).
     var audioInput: DictationAudioInput?
     /// Injected (default `DictationInserter()`) -- tests substitute a spy, see `DictationInserting`.
@@ -216,13 +221,40 @@ final class DictationController: ObservableObject {
     /// no batch warm on ON, no ~600MB release on OFF -- until the next restart or disable/enable
     /// cycle) so external `config.yaml` edits (`AppConfig`'s `watchForChanges: true`) are picked up
     /// automatically, and immediately applies the config's current values.
+    ///
+    /// `dictation.batch_model` and the resolved language are part of the key too: the batch
+    /// decoder is built for one model/language pair, so without them a Settings change of the
+    /// model would look applied in the UI while utterances kept decoding with the old one.
     func launch() {
         configCancellable = AppConfig.shared.$data
-            .map { ($0.dictation.enabled, $0.dictation.twoPassDecode) }
+            .map { data in
+                (
+                    data.dictation.enabled,
+                    data.dictation.twoPassDecode,
+                    Self.resolveBatchDecoderSpec(dictation: data.dictation, stt: data.stt)
+                )
+            }
             .removeDuplicates(by: ==)
-            .sink { [weak self] enabled, twoPassDecode in
+            .sink { [weak self] enabled, twoPassDecode, _ in
                 self?.handleConfigChanged(enabled: enabled, twoPassDecode: twoPassDecode)
             }
+    }
+
+    /// The model/language pair a dictation batch decoder is built for.
+    struct BatchDecoderSpec: Equatable, Sendable {
+        var model: String
+        var language: String
+    }
+
+    static func resolveBatchDecoderSpec(dictation: DictationConfig, stt: SttConfig) -> BatchDecoderSpec {
+        BatchDecoderSpec(
+            model: dictation.batchModel,
+            language: resolveSttEngineConfig(dictation: dictation, stt: stt).language
+        )
+    }
+
+    private func currentBatchDecoderSpec() -> BatchDecoderSpec {
+        Self.resolveBatchDecoderSpec(dictation: dictationConfigProvider(), stt: sttConfigProvider())
     }
 
     // MARK: - Enablement (R3/R8, design 31 TP5/TP9)
@@ -283,16 +315,24 @@ final class DictationController: ObservableObject {
             releaseBatchTranscriberIfNeeded()
             return
         }
+        let spec = currentBatchDecoderSpec()
+        // A warm decoder built for another model/language (Settings changed `batch_model`): drop
+        // it and warm the requested one. An utterance already decoding keeps its own reference to
+        // the old decoder, so it finishes normally -- the same race as a two_pass_decode OFF toggle.
+        if batchTranscriber != nil, let current = batchTranscriberSpec, current != spec {
+            logger.info(
+                "dictation batch model changed (\(current.model, privacy: .public) -> \(spec.model, privacy: .public)), reloading"
+            )
+            releaseBatchTranscriberIfNeeded()
+        }
         guard !isBatchWarming, batchTranscriber == nil else { return }
         isBatchWarming = true
-        let language = Self.resolveSttEngineConfig(dictation: dictationConfigProvider(), stt: sttConfigProvider()).language
-        // Snapshotted with the language: the warm-up runs asynchronously, and picking the model up
-        // later could acquire a different one than the toggle that started this warm-up asked for.
-        let batchModel = dictationConfigProvider().batchModel
+        // Snapshotted: the warm-up runs asynchronously, and the completion below compares this
+        // against the then-current config to catch a model change that landed mid-load.
         Task { [weak self] in
             guard let self else { return }
             do {
-                let built = try await self.batchTranscriberFactory(language, batchModel)
+                let built = try await self.batchTranscriberFactory(spec.language, spec.model)
                 self.isBatchWarming = false
                 // Same re-check as the streaming warm above: the (download-included) load may
                 // outlive the configuration that requested it -- drop the result rather than
@@ -302,14 +342,27 @@ final class DictationController: ObservableObject {
                 // `BatchAsrDecoderLease` has no `deinit`-based release, so simply letting `built`
                 // fall out of scope here would leak the pool's refcount forever.
                 let config = self.dictationConfigProvider()
-                if config.enabled, config.twoPassDecode {
-                    self.batchTranscriber = built
-                } else {
+                guard config.enabled, config.twoPassDecode else {
                     self.releaseIfRealTranscriber(built)
+                    return
                 }
+                guard self.currentBatchDecoderSpec() == spec else {
+                    // The model/language changed while this one was loading: the subscription
+                    // tick for that change found `isBatchWarming` and returned, so warm the
+                    // now-requested pair here instead of installing a stale decoder.
+                    self.releaseIfRealTranscriber(built)
+                    self.applyBatchDecodeEnablement(twoPassDecode: true)
+                    return
+                }
+                self.batchTranscriber = built
+                self.batchTranscriberSpec = spec
             } catch {
                 self.isBatchWarming = false
                 self.logger.error("failed to warm the dictation batch decoder, utterances will confirm from the streaming text: \(String(describing: error), privacy: .public)")
+                let config = self.dictationConfigProvider()
+                if config.enabled, config.twoPassDecode, self.currentBatchDecoderSpec() != spec {
+                    self.applyBatchDecodeEnablement(twoPassDecode: true)
+                }
             }
         }
     }
@@ -323,6 +376,7 @@ final class DictationController: ObservableObject {
     private func releaseBatchTranscriberIfNeeded() {
         releaseIfRealTranscriber(batchTranscriber)
         batchTranscriber = nil
+        batchTranscriberSpec = nil
     }
 
     /// Shared cast-and-release step for both `releaseBatchTranscriberIfNeeded()`'s `nil`-out path

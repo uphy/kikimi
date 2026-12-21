@@ -79,6 +79,9 @@ flowchart TB
 - `Kikimi/Dictation/DictationBatchTranscriber.swift`: `make(language:batchModel:)` に `HaasVariant` 分岐を追加。
 - `Kikimi/Stt/BatchModelDownload.swift`: `Target.haas(HaasVariant)` を追加し、`target` / `cacheDirectory` / `isDownloaded` / `allTargets` / `isSameKind` / `download` を対応させる。
 - `Kikimi/Views/BatchModelSection.swift`、`Kikimi/Views/DictationSettingsTab.swift`: Picker に `Haas-ja-v1.5 FP16（高速・Mac 推奨）` と `Haas-ja-v1.5 INT8（軽量）` を追加。
+- `Kikimi/Dictation/DictationController.swift`: 設定の購読に `dictation.batch_model` と解決後の言語を加え、常駐しているバッチデコーダと違えば解放して新しいモデルを温める。読み込み中に変わったときは、読み込みの完了時に設定と照らして温め直す。
+  - 従来は起動時に温めたモデルを再起動まで使い続け、設定画面で選び直しても反映されなかった。Haas を試す流れでは設定を切り替えるので、この PR で直す。
+  - 会議の側は録音の開始ごとに `stt.batch_model` を読んでデコーダを取得するので、変更は次の録音から効く。
 
 ## 3. やらないこと
 
