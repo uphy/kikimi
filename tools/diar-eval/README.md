@@ -43,6 +43,22 @@ python3 tools/diar-eval/enroll.py eval nemotron3-fast32 --policy add
 python3 tools/diar-eval/enroll.py export --policy add --out /tmp/voiceprints.json
 ```
 
+## 繰り返し回す
+
+会議が溜まるたびに上の手順を 1 本で流すのが `loop.py`。手順と報告の読み方は kikimi skill の
+`.claude/skills/kikimi/references/voiceprint.md` にある。
+
+```bash
+python3 tools/diar-eval/loop.py run                              # 組・正解・声紋の取り直し・閾値の比較・報告
+tools/diar-eval/apply_voiceprints.sh <run-id> --threshold 0.40   # 了承した候補を手元に入れる
+python3 tools/diar-eval/loop.py history                          # 誤名の推移
+```
+
+- `run` は手元の声紋 DB と config を書き換えない。候補は各会議をその会議の音声を使わずに作った声紋で測る
+- `apply_voiceprints.sh` は Kikimi に終了を頼んでから入れ替え、開き直す。録音中なら何もせず exit 10
+- 台帳は `~/.local/state/kikimi/diar-eval/loop/`。ループが書いた声紋の元の値を `origin.json` に持つので、
+  候補を作る土台はいつでもアプリが登録した値に戻せる
+
 ランナー（`runner/`）は FluidAudio をアプリと同じ版に固定した SwiftPM。`run_offline.sh` が
 `DEVELOPER_DIR` を解決してから release で組む。22〜46 分の会議 1 本が、fast32 なら 10〜25 秒で流れる。
 
