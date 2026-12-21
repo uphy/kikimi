@@ -67,6 +67,16 @@ struct DiarizationConfig: Codable, Equatable, Sendable {
     /// two turns (`DiarizerTimelineConfig.minFramesOff`). `0` restores FluidAudio's pass-through
     /// default.
     var minDurationOffMs: Int
+    /// Which realtime diarization engine runs (`docs/design/53-nemotron3-diarization-backend.md`):
+    /// `lseend` (default, `LSEENDDiarizationBackend`) or `nemotron3` (`Nemotron3DiarizationBackend`).
+    /// Parsed by `DiarizationBackendKind.fromDiarizationConfig(name:logger:)`; unknown values fall back
+    /// to `lseend` with a warning. `stepMs`/`variant` only apply to `lseend`; the onset/offset/min-
+    /// duration gates apply to both.
+    var backend: String
+    /// Nemotron 3 latency preset (`low`/`fast`/`fast32`/`fast128`), only read when `backend` is
+    /// `nemotron3`. Parsed by `Nemotron3DiarizationBackend.preset(named:logger:)`; unknown values fall
+    /// back to `fast32` (FluidAudio's recommended default) with a warning.
+    var nemotron3Preset: String
 
     enum CodingKeys: String, CodingKey {
         case enabled
@@ -80,6 +90,8 @@ struct DiarizationConfig: Codable, Equatable, Sendable {
         case offsetThreshold = "offset_threshold"
         case minDurationOnMs = "min_duration_on_ms"
         case minDurationOffMs = "min_duration_off_ms"
+        case backend
+        case nemotron3Preset = "nemotron3_preset"
     }
 
     /// The exact defaults documented in design section 7's `config.yaml` sample, plus
@@ -117,7 +129,9 @@ struct DiarizationConfig: Codable, Equatable, Sendable {
         onsetThreshold: 0.5,
         offsetThreshold: 0.5,
         minDurationOnMs: 250,
-        minDurationOffMs: 250
+        minDurationOffMs: 250,
+        backend: "lseend",
+        nemotron3Preset: "fast32"
     )
 
     init(
@@ -131,7 +145,9 @@ struct DiarizationConfig: Codable, Equatable, Sendable {
         onsetThreshold: Double = 0.5,
         offsetThreshold: Double = 0.5,
         minDurationOnMs: Int = 250,
-        minDurationOffMs: Int = 250
+        minDurationOffMs: Int = 250,
+        backend: String = "lseend",
+        nemotron3Preset: String = "fast32"
     ) {
         self.enabled = enabled
         self.selfName = selfName
@@ -144,6 +160,8 @@ struct DiarizationConfig: Codable, Equatable, Sendable {
         self.offsetThreshold = offsetThreshold
         self.minDurationOnMs = minDurationOnMs
         self.minDurationOffMs = minDurationOffMs
+        self.backend = backend
+        self.nemotron3Preset = nemotron3Preset
     }
 
     private static let logger = Logger(subsystem: "io.github.uphy.Kikimi", category: "DiarizationConfig")
@@ -191,6 +209,8 @@ struct DiarizationConfig: Codable, Equatable, Sendable {
         offsetThreshold = try Self.decodeThreshold(container, forKey: .offsetThreshold, default: Self.default.offsetThreshold)
         minDurationOnMs = try Self.decodeDurationMs(container, forKey: .minDurationOnMs, default: Self.default.minDurationOnMs)
         minDurationOffMs = try Self.decodeDurationMs(container, forKey: .minDurationOffMs, default: Self.default.minDurationOffMs)
+        backend = try container.decodeIfPresent(String.self, forKey: .backend) ?? Self.default.backend
+        nemotron3Preset = try container.decodeIfPresent(String.self, forKey: .nemotron3Preset) ?? Self.default.nemotron3Preset
     }
 
     /// A posterior threshold (`onset_threshold`/`offset_threshold`) must sit strictly inside `(0, 1)`:

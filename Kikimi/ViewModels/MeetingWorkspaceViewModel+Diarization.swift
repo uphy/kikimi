@@ -107,16 +107,31 @@ extension MeetingWorkspaceViewModel {
             name: diarizationConfig.variant,
             logger: diarizationFactoryLogger
         )
-        return RealtimeDiarizationCoordinator(
-            sessionHandle: sessionHandle,
-            backend: LSEENDDiarizationBackend(
+        // design 53: `diarization.backend` picks the engine; everything after the backend is shared.
+        let backend: any DiarizationBackend
+        switch DiarizationBackendKind.fromDiarizationConfig(name: diarizationConfig.backend, logger: diarizationFactoryLogger) {
+        case .lseend:
+            backend = LSEENDDiarizationBackend(
                 variant: variant,
                 stepSize: stepSize,
                 onsetThreshold: diarizationConfig.onsetThreshold,
                 offsetThreshold: diarizationConfig.offsetThreshold,
                 minDurationOnMs: diarizationConfig.minDurationOnMs,
                 minDurationOffMs: diarizationConfig.minDurationOffMs
-            ),
+            )
+        case .nemotron3:
+            backend = Nemotron3DiarizationBackend(
+                presetName: diarizationConfig.nemotron3Preset,
+                onsetThreshold: diarizationConfig.onsetThreshold,
+                offsetThreshold: diarizationConfig.offsetThreshold,
+                minDurationOnMs: diarizationConfig.minDurationOnMs,
+                minDurationOffMs: diarizationConfig.minDurationOffMs,
+                logger: diarizationFactoryLogger
+            )
+        }
+        return RealtimeDiarizationCoordinator(
+            sessionHandle: sessionHandle,
+            backend: backend,
             voiceprintExtractor: VoiceprintExtractor(),
             voiceprintStore: .shared,
             minEnrollSpeechMs: diarizationConfig.minEnrollSpeechMs,
