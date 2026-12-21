@@ -47,8 +47,10 @@ struct AppConfigTests {
         // 10_000, not the design's original 5_000: WeSpeaker's input window is a fixed 10 seconds, so
         // a shorter gate enrolls voiceprints from half-zero-padded audio (`DiarizationConfig.default`).
         #expect(appConfig.data.diarization.minEnrollSpeechMs == 10_000)
-        #expect(appConfig.data.diarization.speakerMatchThreshold == 0.45)
+        // 0.40 since the ground-truth evaluation (tools/diar-eval/, design 53 section 7).
+        #expect(appConfig.data.diarization.speakerMatchThreshold == 0.40)
         #expect(appConfig.data.diarization.speakerMatchMargin == 0.05)
+        #expect(appConfig.data.diarization.backend == "nemotron3")
         #expect(appConfig.data.diarization.onsetThreshold == 0.5)
         #expect(appConfig.data.diarization.offsetThreshold == 0.5)
         #expect(appConfig.data.diarization.minDurationOnMs == 250)
@@ -123,7 +125,7 @@ struct AppConfigTests {
           self_name: 自分
           step_ms: 500
           min_enroll_speech_ms: 10000
-          speaker_match_threshold: 0.45
+          speaker_match_threshold: 0.40
           onset_threshold: 0.5
           offset_threshold: 0.5
           min_duration_on_ms: 250

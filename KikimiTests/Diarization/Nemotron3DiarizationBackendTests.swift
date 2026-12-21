@@ -32,17 +32,17 @@ struct Nemotron3DiarizationBackendTests {
         #expect(Nemotron3DiarizationBackend.preset(named: "bogus", logger: logger).name == "fast32")
     }
 
-    @Test("a partial diarization section defaults backend to lseend and the preset to fast32")
+    @Test("a partial diarization section defaults backend to nemotron3 and the preset to fast32")
     func configDefaults() throws {
         let decoded = try JSONDecoder().decode(DiarizationConfig.self, from: Data(#"{"enabled": true}"#.utf8))
-        #expect(decoded.backend == "lseend")
+        #expect(decoded.backend == "nemotron3")
         #expect(decoded.nemotron3Preset == "fast32")
 
         let explicit = try JSONDecoder().decode(
             DiarizationConfig.self,
-            from: Data(#"{"backend": "nemotron3", "nemotron3_preset": "low"}"#.utf8)
+            from: Data(#"{"backend": "lseend", "nemotron3_preset": "low"}"#.utf8)
         )
-        #expect(explicit.backend == "nemotron3")
+        #expect(explicit.backend == "lseend")
         #expect(explicit.nemotron3Preset == "low")
     }
 
