@@ -8,7 +8,7 @@ import HaasCoreML
 // MARK: - HaasVariant
 
 /// Which Haas-ja-v1.5 Core ML bundle the second-pass decoder runs
-/// (`docs/design/51-haas-batch-decode.md` H1).
+/// (`docs/design/52-haas-batch-decode.md` H1).
 ///
 /// Declared outside `#if canImport(HaasCoreML)` so `SttConfig`, `DictationConfig`,
 /// `BatchModelDownload`, and unit tests under `Package.swift` share the exact same identifiers and
@@ -123,7 +123,7 @@ enum HaasVariant: String, Codable, Equatable, Sendable, CaseIterable {
 // MARK: - HaasBatchDecoder
 
 /// One warm Haas-ja-v1.5 (Core ML) batch decoder wrapped in an `actor` so it conforms to
-/// `SttBatchDecoding` cleanly (`docs/design/51-haas-batch-decode.md` H2). `HaasTranscriber` is
+/// `SttBatchDecoding` cleanly (`docs/design/52-haas-batch-decode.md` H2). `HaasTranscriber` is
 /// explicitly documented as not thread-safe, so actor isolation serializes concurrent calls from
 /// the meeting's two sources and dictation.
 actor HaasBatchDecoder: SttBatchDecoding {

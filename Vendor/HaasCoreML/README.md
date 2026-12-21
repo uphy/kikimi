@@ -10,7 +10,7 @@ License: Apache License 2.0 (see [`LICENSE`](LICENSE)).
 Reason for vendoring: `Haas-ASR` currently places `Package.swift` under
 `ondevice/coreml/swift/` rather than the repository root and has no GitHub
 release tags yet, so Xcode/SwiftPM cannot reference the upstream repo directly
-by URL. See `docs/design/51-haas-batch-decode.md` H6.
+by URL. See `docs/design/52-haas-batch-decode.md` H6.
 
 `Package.swift` is trimmed to the `HaasCoreML` library target only (CLI,
 example app, and upstream test targets omitted).

@@ -8,7 +8,7 @@
 
 - **Haas-ja-v1.5** は Third Intelligence, Inc. が 2026-12-18 に公開した Apache 2.0 の日本語 ASR モデル（629.0M パラメータ）。公式に **Apple Silicon 向けの `HaasCoreML` Swift パッケージ（外部依存ゼロ・macOS 15+）** と **Core ML モデル（FP16 1.3 GB / INT8 684 MB）** が配布されている。
 - 公式ベンチマーク（Apple M5 Max、`asr-ja-bench v2.0`）では Core ML FP16 が **CER strict 5.12% / RTFx 331.5**（約 RTF 0.0030）、INT8 が **CER strict 5.12% / RTFx 318.7** と、現行の Qwen3-ASR 1.7B/8bit（M4 Pro 実測 RTF 0.0461 ≈ RTFx 21.7）より桁違いに高速な可能性がある。また `verbatim` / `intended` モード、ストリーミング、フォーカスモード、カスタム語彙を 1 モデルに統合している。
-- **推奨方針（2026-12-20 更新）**: 利用者が限られる個人ツールであり、既存モデル（`qwen3-1.7b` / `parakeet-ja`）を退路として残せば戻すコストがほぼゼロのため、独立した事前評価ゲート（0.5 日）は挟まず、**そのまま二段目バッチデコーダ（案 A）として詳細設計・実装して実運用で比較する**（設計: [`docs/design/51-haas-batch-decode.md`](design/51-haas-batch-decode.md)）。一段目置換（案 B）やカスタム語彙・フォーカスモード（案 D）は案 A の実データ出力を見てから別設計で判断する。
+- **推奨方針（2026-12-20 更新）**: 利用者が限られる個人ツールであり、既存モデル（`qwen3-1.7b` / `parakeet-ja`）を退路として残せば戻すコストがほぼゼロのため、独立した事前評価ゲート（0.5 日）は挟まず、**そのまま二段目バッチデコーダ（案 A）として詳細設計・実装して実運用で比較する**（設計: [`docs/design/52-haas-batch-decode.md`](design/52-haas-batch-decode.md)）。一段目置換（案 B）やカスタム語彙・フォーカスモード（案 D）は案 A の実データ出力を見てから別設計で判断する。
 - 組み込み時の最大の技術的論点は、**`third-intelligence/Haas-ASR` の `Package.swift` がリポジトリルートではなく `ondevice/coreml/swift/` にあり、GitHub release/tag も未作成**であること、および **`HaasCoreML` がモデルダウンロード機能を持たない**ことである。
 
 ---
@@ -243,7 +243,7 @@ Core ML 版の各フォルダには `config.json`、`decoder.bin`（25 MB, FP32�
 個人ツールであり既存モデルを退路として残せるため、事前評価を独立したゲートにはせず、以下の方針で進める。
 
 1. **Step 1: 案 A（二段目バッチデコーダ追加）をそのまま設計・実装**
-   - [`docs/design/51-haas-batch-decode.md`](design/51-haas-batch-decode.md) に沿い、`stt.batch_model` / `dictation.batch_model` に `haas-ja-fp16` / `haas-ja-int8` を追加する。
+   - [`docs/design/52-haas-batch-decode.md`](design/52-haas-batch-decode.md) に沿い、`stt.batch_model` / `dictation.batch_model` に `haas-ja-fp16` / `haas-ja-int8` を追加する。
    - **既定値は当面維持**（会議: `qwen3-1.7b`、ディクテーション: `parakeet-ja`）し、実戦会議・日常ディクテーションで切り替えて比較する。
    - 英語技術用語（`AWS`, `Airflow` 等）や無音明け欠落の差は、実運用および必要に応じた `tools/asr-eval/` 比較で確認する。
 2. **Step 2: 案 B（一段目置換）・案 D（カスタム語彙・フォーカスモード）は別設計で判断**

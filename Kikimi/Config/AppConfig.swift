@@ -39,7 +39,7 @@ struct SttConfig: Codable, Equatable, Sendable {
     /// pre-design-33 streaming-only confirmation path unchanged (MT9/MT10).
     var twoPassDecode: Bool
     /// Which model performs that batch re-decode (`docs/design/45-qwen3-batch-decode.md` Q4,
-    /// `docs/design/51-haas-batch-decode.md` H1).
+    /// `docs/design/52-haas-batch-decode.md` H1).
     /// `"qwen3-1.7b"` (default) / `"qwen3-0.6b"` run Qwen3-ASR on MLX; `"haas-ja-fp16"` /
     /// `"haas-ja-int8"` run Haas-ja-v1.5 on Core ML; `"parakeet-ja"` keeps the pre-design-45
     /// FluidAudio path. Parakeet is retained as an escape hatch, not as a legacy leftover: it is

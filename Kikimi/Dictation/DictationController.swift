@@ -26,7 +26,7 @@ extension KeyboardShortcuts.Name {
 /// in favor of sharing the mic.
 @MainActor
 final class DictationController: ObservableObject {
-    static let shared = DictationController()
+    static let shared = DictationController(speechDetector: DictationVadSpeechDetector())
 
     /// `internal` (not `private`): also used by the history-bookkeeping half of this type in
     /// `DictationController+History.swift` (split for SwiftLint's 600-line file-length limit).
@@ -53,6 +53,11 @@ final class DictationController: ObservableObject {
     /// (or of the language it resolves against) swaps the warm decoder immediately instead of
     /// silently keeping the launch-time model until the next restart.
     private var batchTranscriberSpec: BatchDecoderSpec?
+    /// `docs/design/51-dictation-silence-skip.md` SS1/SS8: the VAD that finds the silences cut out
+    /// before the batch re-decode. `nil` (the init default, so layer-1 tests never load Silero)
+    /// disables the cut entirely; only `shared` passes the real detector. `internal`: read by
+    /// `+Gesture.swift`.
+    let speechDetector: (any DictationSpeechDetecting)?
     /// `internal`: set/cleared by `handleHotkeyDown()`/`handleHotkeyUp()` (`+Gesture.swift`).
     var audioInput: DictationAudioInput?
     /// Injected (default `DictationInserter()`) -- tests substitute a spy, see `DictationInserting`.
@@ -193,7 +198,8 @@ final class DictationController: ObservableObject {
         audioInputEnumerator: any AudioInputEnumerating = AudioInputEnumerator(),
         liveHUDPanelFactory: @escaping @MainActor () -> any DictationLiveHUDPresenting = { DictationLiveHUDPanelController() },
         inserterFactory: @escaping @MainActor () -> any DictationInserting = { DictationInserter() },
-        trailingCaptureDelayMs: UInt64 = 280
+        trailingCaptureDelayMs: UInt64 = 280,
+        speechDetector: (any DictationSpeechDetecting)? = nil
     ) {
         self.dictationConfigProvider = dictationConfigProvider
         self.sttConfigProvider = sttConfigProvider
@@ -207,6 +213,7 @@ final class DictationController: ObservableObject {
         self.audioInputEnumerator = audioInputEnumerator
         self.transcriberFactory = transcriberFactory
         self.trailingCaptureDelayMs = trailingCaptureDelayMs
+        self.speechDetector = speechDetector
         self.batchTranscriberFactory = batchTranscriberFactory
         self.refiner = refiner
         self.historyStore = historyStore
@@ -327,8 +334,13 @@ final class DictationController: ObservableObject {
         }
         guard !isBatchWarming, batchTranscriber == nil else { return }
         isBatchWarming = true
-        // Snapshotted: the warm-up runs asynchronously, and the completion below compares this
-        // against the then-current config to catch a model change that landed mid-load.
+        // design 51 SS8: load the VAD alongside the batch model so the first utterance doesn't pay
+        // for it. Idempotent (single-flight, cached), so re-warms after a toggle are free.
+        if let speechDetector, dictationConfigProvider().skipSilence {
+            Task { await speechDetector.warm() }
+        }
+        // `spec` is snapshotted: the warm-up runs asynchronously, and the completion below compares
+        // it against the then-current config to catch a model change that landed mid-load.
         Task { [weak self] in
             guard let self else { return }
             do {

@@ -2,7 +2,7 @@ import Foundation
 import os
 
 /// Errors thrown by `HaasModelDownload` while fetching `third-intelligence/Haas-ja-v1.5-CoreML`
-/// from Hugging Face (`docs/design/51-haas-batch-decode.md` H7).
+/// from Hugging Face (`docs/design/52-haas-batch-decode.md` H7).
 enum HaasModelDownloadError: LocalizedError {
     case cacheDirectoryUnavailable
     case invalidAPIResponse

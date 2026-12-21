@@ -217,7 +217,7 @@ enum BatchModelDownload {
 
 /// Separate from the enum so the `#else` branch above can throw something typed.
 enum BatchModelDownloadError: LocalizedError {
-    /// The SwiftPM build links no MLX / HaasCoreML (design 45 §4, design 51 H5).
+    /// The SwiftPM build links no MLX / HaasCoreML (design 45 §4, design 52 H5).
     case unavailableInThisBuild
     case haasUnavailableInThisBuild
 

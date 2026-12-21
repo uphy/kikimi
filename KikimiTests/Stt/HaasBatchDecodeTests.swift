@@ -2,7 +2,7 @@ import Foundation
 @testable import Kikimi
 import Testing
 
-@Suite("Haas-ja-v1.5 batch decode helpers (design 51)")
+@Suite("Haas-ja-v1.5 batch decode helpers (design 52)")
 struct HaasBatchDecodeTests {
     @Test("variants expose expected identifiers, folder names, and compute units")
     func variantMetadata() {
