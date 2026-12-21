@@ -223,6 +223,10 @@ struct DictationConfig: Codable, Equatable, Sendable {
     /// changes how long the user waits after releasing the key; the streaming text, the history
     /// WAV and `duration_ms` are untouched (SS2).
     var skipSilence: Bool
+    /// `docs/design/54-dictation-tap-to-toggle.md` TT1: whether a short press of the dictation
+    /// hotkey latches capture on (a second press ends it) instead of ending it at key-up. Long
+    /// presses keep the hold-to-talk behaviour either way. `true` by default.
+    var tapToToggle: Bool
     /// D2 scope: LLM post-processing toggle. Always effectively `false` in D1 (no `DictationRefiner`
     /// exists yet), kept here so `config.yaml` round-trips the full section from day one.
     var refine: Bool
@@ -252,6 +256,7 @@ struct DictationConfig: Codable, Equatable, Sendable {
         case batchModel = "batch_model"
         case stripFillers = "strip_fillers"
         case skipSilence = "skip_silence"
+        case tapToToggle = "tap_to_toggle"
         case refine
         case model
         case refineTimeoutMs = "refine_timeout_ms"
@@ -288,6 +293,7 @@ struct DictationConfig: Codable, Equatable, Sendable {
         batchModel: String = SttConfig.parakeetBatchModel,
         stripFillers: Bool = true,
         skipSilence: Bool = true,
+        tapToToggle: Bool = true,
         refine: Bool,
         model: String,
         refineTimeoutMs: Int,
@@ -302,6 +308,7 @@ struct DictationConfig: Codable, Equatable, Sendable {
         self.batchModel = batchModel
         self.stripFillers = stripFillers
         self.skipSilence = skipSilence
+        self.tapToToggle = tapToToggle
         self.refine = refine
         self.model = model
         self.refineTimeoutMs = refineTimeoutMs
@@ -353,6 +360,7 @@ struct DictationConfig: Codable, Equatable, Sendable {
         }
         stripFillers = try container.decodeIfPresent(Bool.self, forKey: .stripFillers) ?? Self.default.stripFillers
         skipSilence = try container.decodeIfPresent(Bool.self, forKey: .skipSilence) ?? Self.default.skipSilence
+        tapToToggle = try container.decodeIfPresent(Bool.self, forKey: .tapToToggle) ?? Self.default.tapToToggle
         refine = try container.decodeIfPresent(Bool.self, forKey: .refine) ?? Self.default.refine
         model = try container.decodeIfPresent(String.self, forKey: .model) ?? Self.default.model
 

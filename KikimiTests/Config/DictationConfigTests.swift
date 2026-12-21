@@ -63,6 +63,24 @@ struct DictationConfigTests {
         #expect(dictation.skipSilence == false)
     }
 
+    // MARK: - tap_to_toggle (design 54 TT1)
+
+    @Test("a missing tap_to_toggle key defaults to true")
+    func missingTapToToggleDefaultsToTrue() throws {
+        let dictation = try decodeDictationConfig("enabled: true")
+        #expect(dictation.tapToToggle == true)
+    }
+
+    @Test("tap_to_toggle: false decodes as-is")
+    func explicitTapToToggleFalseDecodes() throws {
+        let yaml = """
+        enabled: true
+        tap_to_toggle: false
+        """
+        let dictation = try decodeDictationConfig(yaml)
+        #expect(dictation.tapToToggle == false)
+    }
+
     // MARK: - two_pass_decode (design 31 TP9)
 
     @Test("a missing two_pass_decode key defaults to true (opt-out, not opt-in)")

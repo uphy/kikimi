@@ -42,6 +42,8 @@ struct DictationSettingsTab: View {
 
             if appConfig.data.dictation.enabled {
                 KeyboardShortcuts.Recorder("ホットキー:", name: .dictate)
+                Toggle("短く押したら、もう一度押すまで録音を続ける", isOn: tapToToggleBinding)
+                    .help("ホットキーを短く押すと録音が続き、もう一度押すと終わります。長押しは今までどおり、離すと終わります")
                 // design 53 RL1: recovers an utterance the focus swallowed.
                 KeyboardShortcuts.Recorder("直前の入力を貼り直す:", name: .dictationReinsertLast)
 
@@ -240,6 +242,13 @@ struct DictationSettingsTab: View {
         Binding(
             get: { appConfig.data.dictation.skipSilence },
             set: { newValue in appConfig.update { $0.dictation.skipSilence = newValue } }
+        )
+    }
+
+    private var tapToToggleBinding: Binding<Bool> {
+        Binding(
+            get: { appConfig.data.dictation.tapToToggle },
+            set: { newValue in appConfig.update { $0.dictation.tapToToggle = newValue } }
         )
     }
 
