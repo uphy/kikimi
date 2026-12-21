@@ -1203,8 +1203,10 @@ diarization:
   self_name: 自分                    # mic セグメントの表示名
   step_ms: 500                      # LS-EEND step（100/500）
   variant: callhome                 # LS-EEND variant（callhome/dihard3/dihard2/ami）
+  backend: nemotron3                # 分離エンジン（nemotron3/lseend）。正解データでの評価で既定を nemotron3 に替えた（docs/design/53-nemotron3-diarization-backend.md 7 章）
+  nemotron3_preset: fast32          # backend: nemotron3 のときの遅延プリセット（low/fast/fast32/fast128）
   min_enroll_speech_ms: 10000       # 声紋抽出に必要な最低発話量（WeSpeaker の入力窓が固定 10 秒のため 5000 から引き上げ）
-  speaker_match_threshold: 0.45     # 声紋照合の cosine 距離閾値（実測データにより 0.65 から引き下げ）
+  speaker_match_threshold: 0.40     # 声紋照合の cosine 距離閾値（0.65 → 0.45 → 0.40。0.40 は正解データでの評価による。design 53 7 章）
   speaker_match_margin: 0.05        # 異名の次点話者との距離差がこれ未満なら曖昧として棄却。0 で無効
   onset_threshold: 0.5              # LS-EEND の発話開始判定の事後確率閾値（0 < x < 1）
   offset_threshold: 0.5             # LS-EEND の発話終了判定の事後確率閾値（0 < x < 1）

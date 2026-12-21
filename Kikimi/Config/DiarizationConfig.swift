@@ -67,6 +67,18 @@ struct DiarizationConfig: Codable, Equatable, Sendable {
     /// two turns (`DiarizerTimelineConfig.minFramesOff`). `0` restores FluidAudio's pass-through
     /// default.
     var minDurationOffMs: Int
+    /// Which realtime diarization engine runs (`docs/design/53-nemotron3-diarization-backend.md`):
+    /// `nemotron3` (default, `Nemotron3DiarizationBackend`) or `lseend` (`LSEENDDiarizationBackend`).
+    /// The default moved to `nemotron3` once the ground-truth evaluation (`tools/diar-eval/`, design 53
+    /// section 7) measured segment attribution at 97.8% against LS-EEND's 49.5% on six real meetings.
+    /// Parsed by `DiarizationBackendKind.fromDiarizationConfig(name:logger:)`; unknown values fall back
+    /// to `lseend` with a warning. `stepMs`/`variant` only apply to `lseend`; the onset/offset/min-
+    /// duration gates apply to both.
+    var backend: String
+    /// Nemotron 3 latency preset (`low`/`fast`/`fast32`/`fast128`), only read when `backend` is
+    /// `nemotron3`. Parsed by `Nemotron3DiarizationBackend.preset(named:logger:)`; unknown values fall
+    /// back to `fast32` (FluidAudio's recommended default) with a warning.
+    var nemotron3Preset: String
 
     enum CodingKeys: String, CodingKey {
         case enabled
@@ -80,6 +92,8 @@ struct DiarizationConfig: Codable, Equatable, Sendable {
         case offsetThreshold = "offset_threshold"
         case minDurationOnMs = "min_duration_on_ms"
         case minDurationOffMs = "min_duration_off_ms"
+        case backend
+        case nemotron3Preset = "nemotron3_preset"
     }
 
     /// The exact defaults documented in design section 7's `config.yaml` sample, plus
@@ -94,6 +108,10 @@ struct DiarizationConfig: Codable, Equatable, Sendable {
     /// 447 flagged as a future step. This is the same threshold live diarization uses to accept an
     /// auto-match (`RealtimeDiarizationCoordinator`), so the tighter value also makes auto-matching
     /// during a meeting stricter, not just the Settings warning quieter.
+    /// It was lowered again to `0.40` by the ground-truth evaluation (`tools/diar-eval/`, design 53
+    /// section 7): with Nemotron 3's cleaner slots, correct matches sat at 0.19-0.37 while an
+    /// unregistered speaker was auto-named at 0.445; 0.40 cut wrongly named speech from 8.6% to 1.0%
+    /// without losing a single correct name.
     /// `minEnrollSpeechMs` is `10_000`, not the design's original `5000`: `VoiceprintExtractor`'s
     /// WeSpeaker model takes a **fixed 10-second** input window (`waveformShape = [3, 160_000]`), so a
     /// 5-second gate lets a voiceprint be extracted from audio that is half zero-padding, which makes
@@ -112,12 +130,14 @@ struct DiarizationConfig: Codable, Equatable, Sendable {
         stepMs: 500,
         variant: "callhome",
         minEnrollSpeechMs: 10_000,
-        speakerMatchThreshold: 0.45,
+        speakerMatchThreshold: 0.40,
         speakerMatchMargin: 0.05,
         onsetThreshold: 0.5,
         offsetThreshold: 0.5,
         minDurationOnMs: 250,
-        minDurationOffMs: 250
+        minDurationOffMs: 250,
+        backend: "nemotron3",
+        nemotron3Preset: "fast32"
     )
 
     init(
@@ -131,7 +151,9 @@ struct DiarizationConfig: Codable, Equatable, Sendable {
         onsetThreshold: Double = 0.5,
         offsetThreshold: Double = 0.5,
         minDurationOnMs: Int = 250,
-        minDurationOffMs: Int = 250
+        minDurationOffMs: Int = 250,
+        backend: String = "nemotron3",
+        nemotron3Preset: String = "fast32"
     ) {
         self.enabled = enabled
         self.selfName = selfName
@@ -144,6 +166,8 @@ struct DiarizationConfig: Codable, Equatable, Sendable {
         self.offsetThreshold = offsetThreshold
         self.minDurationOnMs = minDurationOnMs
         self.minDurationOffMs = minDurationOffMs
+        self.backend = backend
+        self.nemotron3Preset = nemotron3Preset
     }
 
     private static let logger = Logger(subsystem: "io.github.uphy.Kikimi", category: "DiarizationConfig")
@@ -191,6 +215,8 @@ struct DiarizationConfig: Codable, Equatable, Sendable {
         offsetThreshold = try Self.decodeThreshold(container, forKey: .offsetThreshold, default: Self.default.offsetThreshold)
         minDurationOnMs = try Self.decodeDurationMs(container, forKey: .minDurationOnMs, default: Self.default.minDurationOnMs)
         minDurationOffMs = try Self.decodeDurationMs(container, forKey: .minDurationOffMs, default: Self.default.minDurationOffMs)
+        backend = try container.decodeIfPresent(String.self, forKey: .backend) ?? Self.default.backend
+        nemotron3Preset = try container.decodeIfPresent(String.self, forKey: .nemotron3Preset) ?? Self.default.nemotron3Preset
     }
 
     /// A posterior threshold (`onset_threshold`/`offset_threshold`) must sit strictly inside `(0, 1)`:

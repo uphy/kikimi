@@ -506,3 +506,12 @@ FluidAudio ライブラリ直結の使い捨てベンチ CLI で各エンジン�
 
 生成した segment JSON 一式は一時領域のため保存していない。素材 WAV はセッションフォルダに
 残っているので、9.1 の方法でいつでも再現できる。
+
+### 9.5 追記（2026-12-21）: 9.3 の物差しの見直し
+
+同じ 0713 の WAV を Nemotron 3 Diarization と pyannote community-1 相当のオフライン VBx で流し直すと、
+2 方式の区切りが 98〜100% 一致し、手で付けた segment override と声紋 DB にも合った。9.3 で正解とした
+ライブ LS-EEND の「maruno」slot は 4 人以上をまとめており、Sortformer の「併合」はこの物差しの崩れで
+あった可能性が高い。上の結論 3（エンジン差し替えでは E1 を越えられない）は保留とし、Nemotron 3 を
+opt-in の backend として入れる（`docs/design/53-nemotron3-diarization-backend.md`）。ライブの slot 名を
+正解に使わず、LS-EEND と独立な正解ラベル（§5.1）で比べ直すこと。
