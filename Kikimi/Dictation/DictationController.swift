@@ -93,6 +93,15 @@ final class DictationController: ObservableObject {
     var modifierFlagsProvider: () -> CGEventFlags = { CGEventSource.flagsState(.combinedSessionState) }
     /// Upper bound of that wait (design 53 RL4). `internal` so tests can shorten it.
     var reinsertModifierWaitLimit: Duration = .seconds(1)
+    /// Tap-to-toggle state (`docs/design/54-dictation-tap-to-toggle.md`). `internal`: driven by
+    /// `+Gesture.swift`. `hotkeyDownAt` is the key-down instant of the press that started capture;
+    /// `isCaptureLatched` means a short press left capture running until the next press;
+    /// `swallowNextHotkeyUp` drops the key-up of the press that ended a latched capture.
+    var hotkeyDownAt: ContinuousClock.Instant?
+    var isCaptureLatched = false
+    var swallowNextHotkeyUp = false
+    /// TT2: presses shorter than this latch capture on. `internal` so tests can tune it.
+    var tapToToggleThreshold: Duration = .milliseconds(350)
 
     private var configCancellable: AnyCancellable?
     private var isHotkeyWired = false

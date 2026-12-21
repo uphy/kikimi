@@ -15,6 +15,15 @@ extension DictationController {
     /// for hand verification, so their delivery was never actually confirmed. Every refusal/abort
     /// path below logs instead -- `docs/design/25-dictation-mode.md` §3.3/§8/R5 note this.
     func handleHotkeyDown() {
+        // design 54 TT3: the press that ends a latched capture acts on key-down, so the end feels
+        // immediate; its own key-up is then dropped.
+        if state == .capturing, isCaptureLatched {
+            isCaptureLatched = false
+            swallowNextHotkeyUp = true
+            finishCapture()
+            return
+        }
+
         let decision = DictationHotkeyDownDecision.decide(state: state, isTranscriberReady: transcriber != nil)
 
         switch decision {
@@ -37,6 +46,9 @@ extension DictationController {
         capturedTarget = inserter.captureTarget()
         setState(.capturing)
         pendingRelease = false
+        hotkeyDownAt = .now
+        isCaptureLatched = false
+        swallowNextHotkeyUp = false
         liveHUDPanelController().show()
 
         // Enqueued on the transcriber actor before any `feed(samples:)` call the mic callback
@@ -132,7 +144,27 @@ extension DictationController {
     /// directly after `simulateCapturing(...)` to drive the post-capture path without a real
     /// hotkey/mic (`docs/design/29-dictation-history.md` §9's layer-1 test list).
     func handleHotkeyUp() {
+        if swallowNextHotkeyUp {
+            swallowNextHotkeyUp = false
+            return
+        }
         guard state == .capturing else { return }
+        // design 54 TT2: a short press latches capture on instead of ending it. `hotkeyDownAt ==
+        // nil` (tests driving `simulateCapturing`) keeps the hold-to-talk path.
+        if !isCaptureLatched, dictationConfigProvider().tapToToggle,
+           let downAt = hotkeyDownAt, ContinuousClock.now - downAt < tapToToggleThreshold {
+            isCaptureLatched = true
+            logger.debug("dictation hotkey tapped; capture stays on until the next press")
+            return
+        }
+        finishCapture()
+    }
+
+    /// Ends the current capture and runs the transcribe -> refine -> insert tail. Called from
+    /// key-up (hold-to-talk) or from the key-down that ends a latched capture (design 54 TT3).
+    func finishCapture() {
+        guard state == .capturing else { return }
+        hotkeyDownAt = nil
         pendingRelease = true
         setState(.transcribing)
         // design 32 HR1: with refine enabled the release-to-insert tail is LLM-dominated (seconds),
