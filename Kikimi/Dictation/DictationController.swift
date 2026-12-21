@@ -12,6 +12,9 @@ extension KeyboardShortcuts.Name {
     /// is shipped -- see that section's rationale (a fixed default like `⌥Space` can silently
     /// double-fire alongside launcher tools such as Raycast).
     static let dictate = Self("dictate")
+    /// Re-inserts the last confirmed dictation into the current focus
+    /// (`docs/design/53-dictation-reinsert-last.md` RL1). No default shortcut, same reason as above.
+    static let dictationReinsertLast = Self("dictationReinsertLast")
 }
 
 // MARK: - DictationController
@@ -81,6 +84,15 @@ final class DictationController: ObservableObject {
     /// `liveHUDPanelFactory`) so layer-1 tests can substitute a spy. `internal`: also used by
     /// `handleHotkeyDown()`/`handleHotkeyUp()` (`+Gesture.swift`).
     var liveHUDPanel: (any DictationLiveHUDPresenting)?
+    /// The last confirmed `finalText` of this process, inserted or not
+    /// (`docs/design/53-dictation-reinsert-last.md` RL3). `internal`: set by `+Gesture.swift`,
+    /// read by `+Reinsert.swift`.
+    var lastConfirmedText: String?
+    /// Live modifier-key state for the re-insert hotkey's wait (design 53 RL4). `internal` and
+    /// mutable so tests can simulate held modifiers without touching the real event source.
+    var modifierFlagsProvider: () -> CGEventFlags = { CGEventSource.flagsState(.combinedSessionState) }
+    /// Upper bound of that wait (design 53 RL4). `internal` so tests can shorten it.
+    var reinsertModifierWaitLimit: Duration = .seconds(1)
 
     private var configCancellable: AnyCancellable?
     private var isHotkeyWired = false
@@ -434,6 +446,9 @@ final class DictationController: ObservableObject {
         }
         KeyboardShortcuts.onKeyUp(for: .dictate) { [weak self] in
             self?.handleHotkeyUp()
+        }
+        KeyboardShortcuts.onKeyUp(for: .dictationReinsertLast) { [weak self] in
+            self?.handleReinsertLastHotkey()
         }
     }
 
