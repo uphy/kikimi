@@ -38,15 +38,17 @@ struct SttConfig: Codable, Equatable, Sendable {
     /// the user cannot notice, so an opt-in default would leave it unfixed. `false` restores the
     /// pre-design-33 streaming-only confirmation path unchanged (MT9/MT10).
     var twoPassDecode: Bool
-    /// Which model performs that batch re-decode (`docs/design/45-qwen3-batch-decode.md` Q4).
-    /// `"qwen3-1.7b"` (default) / `"qwen3-0.6b"` run Qwen3-ASR on MLX; `"parakeet-ja"` keeps the
-    /// pre-design-45 FluidAudio path. Parakeet is retained as an escape hatch, not as a legacy
-    /// leftover: it is the only option that works without the Xcode/Metal build, and it is one
-    /// config line away if Qwen3 misbehaves on some recording.
+    /// Which model performs that batch re-decode (`docs/design/45-qwen3-batch-decode.md` Q4,
+    /// `docs/design/52-haas-batch-decode.md` H1).
+    /// `"qwen3-1.7b"` (default) / `"qwen3-0.6b"` run Qwen3-ASR on MLX; `"haas-ja-fp16"` /
+    /// `"haas-ja-int8"` run Haas-ja-v1.5 on Core ML; `"parakeet-ja"` keeps the pre-design-45
+    /// FluidAudio path. Parakeet is retained as an escape hatch, not as a legacy leftover: it is
+    /// the only option that works without the Xcode/Metal build, and it is one config line away if
+    /// another model misbehaves on some recording.
     ///
-    /// Stored as a raw `String` rather than `Qwen3Variant?` because the set spans two different
-    /// engines; `TranscriptPipeline.resolveBatchModel` maps it, warning and falling back to the
-    /// default on an unknown value (the same style as `engine`/`chunk_ms` above).
+    /// Stored as a raw `String` because the set spans multiple engines;
+    /// `TranscriptPipeline.defaultBatchDecoderAcquire` maps it, and `init(from:)` warns and falls
+    /// back to the default on an unknown value (the same style as `engine`/`chunk_ms` above).
     var batchModel: String
 
     enum CodingKeys: String, CodingKey {
@@ -174,7 +176,9 @@ struct SttConfig: Codable, Equatable, Sendable {
 
         let decodedBatchModel = try container.decodeIfPresent(String.self, forKey: .batchModel)
             ?? Self.default.batchModel
-        let knownBatchModels = Qwen3Variant.allCases.map(\.rawValue) + [Self.parakeetBatchModel]
+        let knownBatchModels = Qwen3Variant.allCases.map(\.rawValue)
+            + HaasVariant.allCases.map(\.rawValue)
+            + [Self.parakeetBatchModel]
         if knownBatchModels.contains(decodedBatchModel) {
             batchModel = decodedBatchModel
         } else {

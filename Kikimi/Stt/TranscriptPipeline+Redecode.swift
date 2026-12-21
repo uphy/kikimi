@@ -34,6 +34,26 @@ extension TranscriptPipeline {
         language: String,
         batchModel: String
     ) async throws -> AcquiredBatchDecoder {
+        #if canImport(HaasCoreML)
+        if let variant = HaasVariant(rawValue: batchModel) {
+            if HaasVariant.isNonJapaneseLanguage(language) {
+                Self.redecodeLogger.warning(
+                    "stt.batch_model=\(batchModel, privacy: .public) is Japanese-only but stt.language=\(language, privacy: .public)"
+                )
+            }
+            let lease = try await HaasBatchDecoderPool.shared.acquire(variant: variant)
+            return AcquiredBatchDecoder(decoder: lease.decoder, release: lease.release)
+        }
+        #else
+        if HaasVariant(rawValue: batchModel) != nil {
+            Self.redecodeLogger.warning(
+                """
+                stt.batch_model=\(batchModel, privacy: .public) needs the Xcode build; \
+                using \(SttConfig.parakeetBatchModel, privacy: .public) instead
+                """
+            )
+        }
+        #endif
         #if canImport(Qwen3ASR)
         if let variant = Qwen3Variant(rawValue: batchModel) {
             let lease = try await Qwen3BatchDecoderPool.shared.acquire(

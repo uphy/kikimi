@@ -114,13 +114,18 @@ struct DictationControllerTwoPassTests {
     /// One second of silence -- comfortably above `DictationBatchTranscriber.minimumSampleCount`.
     private static let oneSecondOfSamples = [Float](repeating: 0, count: 16_000)
 
-    private func makeConfig(twoPassDecode: Bool = true, skipSilence: Bool = true) -> DictationConfig {
+    private func makeConfig(
+        twoPassDecode: Bool = true,
+        batchModel: String = SttConfig.parakeetBatchModel,
+        skipSilence: Bool = true
+    ) -> DictationConfig {
         DictationConfig(
             enabled: true,
             insertMethod: .pasteboard,
             micDeviceUID: "",
             language: "",
             twoPassDecode: twoPassDecode,
+            batchModel: batchModel,
             skipSilence: skipSilence,
             refine: false,
             model: "",
@@ -136,8 +141,22 @@ struct DictationControllerTwoPassTests {
         },
         speechDetector: (any DictationSpeechDetecting)? = nil
     ) -> DictationController {
+        makeController(
+            configProvider: { config },
+            historyStore: historyStore,
+            batchTranscriberFactory: batchTranscriberFactory,
+            speechDetector: speechDetector
+        )
+    }
+
+    private func makeController(
+        configProvider: @escaping @MainActor () -> DictationConfig,
+        historyStore: any DictationHistoryStoring,
+        batchTranscriberFactory: @escaping (String, String) async throws -> any DictationBatchTranscribing,
+        speechDetector: (any DictationSpeechDetecting)? = nil
+    ) -> DictationController {
         DictationController(
-            dictationConfigProvider: { config },
+            dictationConfigProvider: configProvider,
             sttConfigProvider: { SttConfig.default },
             watchersDefaultModelProvider: { "claude-haiku-4-5-20251001" },
             glossaryProvider: { [] },
@@ -515,6 +534,83 @@ struct DictationControllerTwoPassTests {
 
         controller.handleConfigChanged(enabled: false, twoPassDecode: true)
         #expect(!controller.isBatchDecoderWarm, "disabling dictation must release the batch model alongside the streaming one")
+    }
+
+    // MARK: - batch_model changes while running
+
+    @Test("changing dictation.batch_model after the warm reloads the batch decoder with the new model")
+    func batchModelChangeReloadsWarmDecoder() async throws {
+        let store = FakeTwoPassHistoryStore()
+        let config = OSAllocatedUnfairLockBox<DictationConfig>(initialState: makeConfig(batchModel: "qwen3-1.7b"))
+        let requestedModels = OSAllocatedUnfairLockBox<[String]>(initialState: [])
+        let controller = makeController(
+            configProvider: { config.withLock { $0 } },
+            historyStore: store,
+            batchTranscriberFactory: { _, model in
+                requestedModels.withLock { $0.append(model) }
+                return FakeBatchTranscriber(text: model)
+            }
+        )
+
+        controller.applyBatchDecodeEnablement(twoPassDecode: true)
+        try await waitUntil { controller.isBatchDecoderWarm }
+
+        config.withLock { $0.batchModel = "haas-ja-fp16" }
+        controller.applyBatchDecodeEnablement(twoPassDecode: true)
+        try await waitUntil { requestedModels.withLock { $0 }.count == 2 && controller.isBatchDecoderWarm }
+        #expect(requestedModels.withLock { $0 } == ["qwen3-1.7b", "haas-ja-fp16"])
+
+        // An unchanged config must not reload.
+        controller.applyBatchDecodeEnablement(twoPassDecode: true)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(requestedModels.withLock { $0 }.count == 2)
+    }
+
+    @Test("a batch_model change that lands while the previous model is still loading warms the new model")
+    func batchModelChangeDuringWarmWarmsNewModel() async throws {
+        let store = FakeTwoPassHistoryStore()
+        let config = OSAllocatedUnfairLockBox<DictationConfig>(initialState: makeConfig(batchModel: "qwen3-1.7b"))
+        let requestedModels = OSAllocatedUnfairLockBox<[String]>(initialState: [])
+        let gate = AsyncGate()
+        let controller = makeController(
+            configProvider: { config.withLock { $0 } },
+            historyStore: store,
+            batchTranscriberFactory: { _, model in
+                requestedModels.withLock { $0.append(model) }
+                if model == "qwen3-1.7b" { await gate.wait() }
+                return FakeBatchTranscriber(text: model)
+            }
+        )
+
+        controller.applyBatchDecodeEnablement(twoPassDecode: true)
+        try await waitUntil { requestedModels.withLock { $0 }.count == 1 }
+
+        // The subscription tick for this change finds the first warm still in flight.
+        config.withLock { $0.batchModel = "haas-ja-fp16" }
+        controller.applyBatchDecodeEnablement(twoPassDecode: true)
+        await gate.open()
+
+        try await waitUntil { requestedModels.withLock { $0 }.count == 2 && controller.isBatchDecoderWarm }
+        #expect(requestedModels.withLock { $0 } == ["qwen3-1.7b", "haas-ja-fp16"])
+    }
+}
+
+// MARK: - AsyncGate
+
+/// Holds a fake factory call open until the test releases it.
+private actor AsyncGate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        waiters.forEach { $0.resume() }
+        waiters = []
     }
 }
 

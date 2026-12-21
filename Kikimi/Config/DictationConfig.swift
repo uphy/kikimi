@@ -203,10 +203,11 @@ struct DictationConfig: Codable, Equatable, Sendable {
     /// streaming-only confirmation path (and releases the ~600MB resident batch model).
     var twoPassDecode: Bool
     /// Which model performs that key-up re-decode
-    /// (`docs/design/45-qwen3-batch-decode.md` §6.1): `"qwen3-1.7b"` / `"qwen3-0.6b"` /
-    /// `"parakeet-ja"`. Separate from `stt.batch_model` rather than shared, because the latency
-    /// budgets differ: a meeting absorbs an extra second per confirmed window, while here it is
-    /// the wait between releasing the key and the text appearing.
+    /// (`docs/design/45-qwen3-batch-decode.md` §6.1, `docs/design/52-haas-batch-decode.md` H1):
+    /// `"qwen3-1.7b"` / `"qwen3-0.6b"` / `"haas-ja-fp16"` / `"haas-ja-int8"` / `"parakeet-ja"`.
+    /// Separate from `stt.batch_model` rather than shared, because the latency budgets differ: a
+    /// meeting absorbs an extra second per confirmed window, while here it is the wait between
+    /// releasing the key and the text appearing.
     ///
     /// Defaults to `parakeet-ja` -- the pre-design-45 behaviour -- so an existing setup does not
     /// silently get slower inserts. Validation matches `SttConfig.batchModel`'s: unknown values
@@ -274,7 +275,9 @@ struct DictationConfig: Codable, Equatable, Sendable {
 
     /// Accepted `batch_model` values -- same set as `SttConfig`, resolved by the same code
     /// (`DictationBatchTranscriber.make`).
-    static let knownBatchModels = Qwen3Variant.allCases.map(\.rawValue) + [SttConfig.parakeetBatchModel]
+    static let knownBatchModels = Qwen3Variant.allCases.map(\.rawValue)
+        + HaasVariant.allCases.map(\.rawValue)
+        + [SttConfig.parakeetBatchModel]
 
     init(
         enabled: Bool,

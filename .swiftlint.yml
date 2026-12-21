@@ -13,6 +13,8 @@ excluded:
   # linting them re-lints the whole repo per worktree plus every vendored dependency source -- the
   # top-level `.build` entry above only covers the repo root's own build directory.
   - .claude/worktrees
+  # Vendored upstream SwiftPM package (`docs/design/52-haas-batch-decode.md` H6).
+  - Vendor
 
 # Rule customization
 line_length:

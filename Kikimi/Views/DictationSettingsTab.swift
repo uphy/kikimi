@@ -62,11 +62,14 @@ struct DictationSettingsTab: View {
                     // the wait between releasing the key and the text appearing.
                     Picker("再認識モデル", selection: batchModelBinding) {
                         Text("Parakeet 日本語（高速・既定）").tag(SttConfig.parakeetBatchModel)
+                        Text("Haas-ja-v1.5 FP16（高速・日本語専用）").tag(HaasVariant.fp16.rawValue)
+                        Text("Haas-ja-v1.5 INT8（軽量・日本語専用）").tag(HaasVariant.int8.rawValue)
                         Text("Qwen3-ASR 0.6B").tag(Qwen3Variant.small.rawValue)
                         Text("Qwen3-ASR 1.7B（高精度）").tag(Qwen3Variant.large.rawValue)
                     }
                     .help(
-                        "Qwen3 は語の取りこぼしが少なく英語の固有名詞も原語で出しますが、"
+                        "Haas-ja-v1.5 は日本語専用（Core ML、Mac では FP16 推奨）。"
+                            + "Qwen3 は語の取りこぼしが少なく英語の固有名詞も原語で出しますが、"
                             + "キーを離してから挿入されるまでが 10 秒の発話で 0.1〜0.5 秒ほど延びます。"
                             + "モデルのダウンロードは一般タブから行えます"
                     )

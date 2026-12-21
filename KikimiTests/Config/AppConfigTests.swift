@@ -1246,9 +1246,12 @@ struct AppConfigTests {
         #expect(appConfig.data.stt.batchModel == Qwen3Variant.large.rawValue)
     }
 
-    @Test("every known batch_model value decodes verbatim, including the parakeet escape hatch")
+    @Test("every known batch_model value decodes verbatim, including haas and the parakeet escape hatch")
     func knownBatchModelsDecodeVerbatim() throws {
-        for model in Qwen3Variant.allCases.map(\.rawValue) + [SttConfig.parakeetBatchModel] {
+        let known = Qwen3Variant.allCases.map(\.rawValue)
+            + HaasVariant.allCases.map(\.rawValue)
+            + [SttConfig.parakeetBatchModel]
+        for model in known {
             let dir = makeTemporaryDirectory()
             defer { try? FileManager.default.removeItem(at: dir) }
 
