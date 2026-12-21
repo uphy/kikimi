@@ -124,8 +124,12 @@ enum HaasVariant: String, Codable, Equatable, Sendable, CaseIterable {
 
 /// One warm Haas-ja-v1.5 (Core ML) batch decoder wrapped in an `actor` so it conforms to
 /// `SttBatchDecoding` cleanly (`docs/design/52-haas-batch-decode.md` H2). `HaasTranscriber` is
-/// explicitly documented as not thread-safe, so actor isolation serializes concurrent calls from
-/// the meeting's two sources and dictation.
+/// explicitly documented as not thread-safe, and the meeting's two sources and dictation share one
+/// instance through `HaasBatchDecoderPool`. Actor isolation does not serialize them:
+/// `HaasTranscriber.transcribe` is a `nonisolated async` method that runs off the actor and awaits
+/// (encoder window loads), so a second call enters while the first is suspended. `serialLock` holds
+/// across those awaits; without it, the mic and system sources resized `Encoder.windows` at once and
+/// crashed (EXC_BAD_ACCESS, 2026-12-21).
 actor HaasBatchDecoder: SttBatchDecoding {
     /// Core ML bundle's longest encoder window is 3008 mel frames (~30s at 10ms hop). Reusing
     /// `BatchAsrDecoder.splitForSingleWindowDecode` with the same 30s ceiling as `Qwen3BatchDecoder`
@@ -139,6 +143,7 @@ actor HaasBatchDecoder: SttBatchDecoding {
     private static let outputMode = "verbatim"
 
     private let transcriber: HaasTranscriber
+    private let serialLock = AsyncSerialLock()
 
     init(transcriber: HaasTranscriber) {
         self.transcriber = transcriber
@@ -159,6 +164,13 @@ actor HaasBatchDecoder: SttBatchDecoding {
     }
 
     func transcribe(samples: [Float]) async throws -> String {
+        try await serialLock.withLock {
+            try await transcribeSerially(samples: samples)
+        }
+    }
+
+    /// Only ever entered under `serialLock`, one call at a time.
+    private func transcribeSerially(samples: [Float]) async throws -> String {
         let ranges = BatchAsrDecoder.splitForSingleWindowDecode(
             samples: samples,
             maxWindowSamples: Self.maxWindowSamples,

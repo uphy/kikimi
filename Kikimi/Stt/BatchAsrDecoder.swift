@@ -18,11 +18,14 @@ protocol SttBatchDecoding: Sendable {
 /// (`docs/design/33-meeting-two-pass-decode.md` MT1/MT7). Promoted from
 /// `docs/design/31-dictation-two-pass-decode.md` TP1's dictation-only `DictationBatchTranscriber`
 /// into a feature-agnostic shared component so the meeting pipeline and dictation can both use it
-/// (MT1). All `transcribe` calls are serialized by actor isolation, which doubles as the ANE
-/// arbitration between the meeting's two sources and dictation key-up decodes (MT5).
+/// (MT1). All `transcribe` calls are serialized by `serialLock`, which doubles as the ANE
+/// arbitration between the meeting's two sources and dictation key-up decodes (MT5). Actor
+/// isolation alone would not do it: `transcribe` awaits `AsrManager.transcribe`, and both actors
+/// let a second call in at every suspension point (see `AsyncSerialLock`).
 actor BatchAsrDecoder: SttBatchDecoding {
     private let manager: AsrManager
     private let decoderLayers: Int
+    private let serialLock = AsyncSerialLock()
 
     init(manager: AsrManager, decoderLayers: Int) {
         self.manager = manager
@@ -71,6 +74,13 @@ actor BatchAsrDecoder: SttBatchDecoding {
     /// `samples.count <= maxModelSamples` this is exactly the previous single-call behavior
     /// (`splitForSingleWindowDecode` returns one range spanning all of `samples`).
     func transcribe(samples: [Float]) async throws -> String {
+        try await serialLock.withLock {
+            try await transcribeSerially(samples: samples)
+        }
+    }
+
+    /// Only ever entered under `serialLock`, one call at a time.
+    private func transcribeSerially(samples: [Float]) async throws -> String {
         let ranges = Self.splitForSingleWindowDecode(samples: samples)
         guard ranges.count > 1 else {
             return try await transcribeSingleWindow(samples)
