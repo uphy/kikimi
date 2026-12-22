@@ -143,14 +143,17 @@ struct RefinementQueueTests {
         batchSize: Int = 10,
         batchTimeoutMs: Int = 5_000,
         contextSegments: Int = 3,
-        contextRefreshBatches: Int = 10
+        contextRefreshBatches: Int = 10,
+        // Off because these fixtures ("segment 0", "segment 1") look like echoes; see LeakDetectorTests.
+        dedupSystemLeakSegments: Bool = false
     ) -> RefinementConfig {
         RefinementConfig(
             model: "claude-haiku-4-5-20251001",
             batchSize: batchSize,
             batchTimeoutMs: batchTimeoutMs,
             contextSegments: contextSegments,
-            contextRefreshBatches: contextRefreshBatches
+            contextRefreshBatches: contextRefreshBatches,
+            dedupSystemLeakSegments: dedupSystemLeakSegments
         )
     }
 
@@ -1147,7 +1150,7 @@ struct RefinementQueueTests {
         let handle = makeHandle()
         try await handle.writeContext("")
         let fakeLLM = FakeLLM()
-        let queue = RefinementQueue(sessionHandle: handle, llm: fakeLLM, config: makeConfig(batchSize: 1))
+        let queue = RefinementQueue(sessionHandle: handle, llm: fakeLLM, config: makeConfig(batchSize: 1, dedupSystemLeakSegments: true))
         await queue.start()
         let segments = try await appendSegments(1, to: handle)
         await queue.enqueue(segments[0])

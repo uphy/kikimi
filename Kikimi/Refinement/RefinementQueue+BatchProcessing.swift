@@ -222,6 +222,8 @@ extension RefinementQueue {
         timerTask = nil
         // A discarded queue (§3.5) has no audience left: the session is being deleted.
         guard !discarded else { return }
+        // The batch that just failed was off-limits to the leak check while in flight.
+        await dropLeaks(among: recentSegments, system: recentSegments)
         eventsContinuation.yield(.disabled(reason: error.errorDescription ?? String(describing: error)))
     }
 
@@ -273,7 +275,9 @@ extension RefinementQueue {
     /// double-refined nor immediately retried by this instance; the next `start()`'s backlog scan is
     /// what recovers them, via `appendFailedIds` (`RefinementQueue+Backlog.swift`'s `enqueueBacklog`
     /// treats that set as an exception to the normal `knownIds` gate -- see its doc comment).
-    private func appendAndEmit(batch: [TranscriptSegment], segments: [RefinedSegment], warnings: [String]) async {
+    func appendAndEmit(
+        batch: [TranscriptSegment], segments: [RefinedSegment], warnings: [String], updatesContext: Bool = true
+    ) async {
         // `cancelAndWait()` ran while this batch's LLM call was in flight: drop the result (§3.5).
         guard !discarded else { return }
         for warning in warnings {
@@ -300,7 +304,7 @@ extension RefinementQueue {
         }
         guard !appendFailed else { return }
 
-        updateContextHistory(batch: batch, refinedSegments: segments)
+        if updatesContext { updateContextHistory(batch: batch, refinedSegments: segments) }
         eventsContinuation.yield(.batchCompleted(segments))
     }
 

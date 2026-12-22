@@ -125,6 +125,10 @@ actor RefinementQueue {
     /// order only needs to be "roughly chronological" for batches to be cut in a sensible sequence.
     var pending: [TranscriptSegment] = []
 
+    /// The latest segments of both sources, whatever happened to them since, for
+    /// `RefinementQueue+LeakDedup.swift`.
+    var recentSegments: [TranscriptSegment] = []
+
     // MARK: - §3.1 single-worker serialization
 
     /// `true` while a batch-processing `Task` is running (or about to start its first iteration).
@@ -270,14 +274,15 @@ actor RefinementQueue {
     /// Accepts one confirmed segment (§3.3's call site: `TranscriptPipeline`'s live segment stream,
     /// already durably appended to `transcript.jsonl`). Ignored while `stopped` (§5.2) or if `id` is
     /// already known (§3.2) -- both silent no-ops, matching the design's "既に pending / in-flight /
-    /// 整形済みの id は無視する".
-    func enqueue(_ segment: TranscriptSegment) {
-        guard !stopped else { return }
-        guard !knownIds.contains(segment.id) else { return }
-        knownIds.insert(segment.id)
-        pending.append(segment)
-        eventsContinuation.yield(.queued(segmentIds: [segment.id]))
-        armTimerIfNeeded()
+    /// 整形済みの id は無視する". The leak check runs even while `stopped`: it needs no LLM.
+    func enqueue(_ segment: TranscriptSegment) async {
+        if !stopped, !knownIds.contains(segment.id) {
+            knownIds.insert(segment.id)
+            pending.append(segment)
+            eventsContinuation.yield(.queued(segmentIds: [segment.id]))
+            armTimerIfNeeded()
+        }
+        await dropLeaks(arriving: segment)
         maybeStartDispatch()
     }
 
@@ -452,7 +457,7 @@ actor RefinementQueue {
     /// Resumes every parked `drain()` caller once `pending.isEmpty && !isDispatching` actually holds
     /// (§3.1). Called only from the end of `runDispatchLoop()`, after `isDispatching` has already
     /// been flipped back to `false`.
-    private func resumeDrainWaitersIfIdle() {
+    func resumeDrainWaitersIfIdle() {
         guard pending.isEmpty, !isDispatching else { return }
         let waiters = drainWaiters
         drainWaiters.removeAll(keepingCapacity: false)
