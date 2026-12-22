@@ -41,9 +41,9 @@ struct DictationHistoryWindowControllerTests {
     /// flaky under contended CI/parallel-test load). The timeout is only a hang guard, so it is
     /// deliberately far longer than any debounce interval these tests configure: the debounced save
     /// hops through the main queue, and on a loaded CI runner sharing few cores with 1,900 other
-    /// tests, that hop alone overran the previous 2s ceiling.
+    /// tests, that hop alone overran the previous 2s and 10s ceilings.
     private func waitUntil(
-        timeout: Duration = .seconds(10),
+        timeout: Duration = .seconds(60),
         condition: () -> Bool
     ) async throws {
         let deadline = ContinuousClock.now + timeout
