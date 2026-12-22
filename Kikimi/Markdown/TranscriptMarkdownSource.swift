@@ -38,9 +38,11 @@ struct TranscriptMarkdownSource: Sendable {
         let meta = await sessionHandle.meta
         let refinedSegments = try await sessionHandle.readRefinedSegments()
         let transcriptSegments = try await sessionHandle.readTranscriptSegments()
-        let turns = try await sessionHandle.readDiarizationTurns()
-        let assignments = try await sessionHandle.readSpeakerAssignments()
-        let speakerNames = await currentSpeakerNames()
+        // TC15's "no turns, or diarization disabled -> `system`, not `Speaker ?`" precondition lives in
+        // `SessionSpeakerLabels`.
+        let speakerLabels = try await SessionSpeakerLabels.load(
+            sessionHandle: sessionHandle, voiceprintStore: voiceprintStore, enabled: diarization.enabled
+        )
 
         let summaryMarkdown: String
         do {
@@ -58,19 +60,6 @@ struct TranscriptMarkdownSource: Sendable {
             summaryMarkdown = ""
         }
 
-        // TC15's precondition (design §3.2(b)): `activeRanges` opts every segment into attribution
-        // only when there is at least one turn to attribute against *and* diarization is enabled for
-        // this session. Without the `turns.isEmpty` guard, `SpeakerLabelResolver.resolve(...)` treats
-        // "within an active range, but no turns" as `.unattributed`, and with `confirmedAt: .distantPast`
-        // below that always resolves to `.unknown` ("Speaker ?") -- so a session with no
-        // `diarization.jsonl` at all (diarization never ran, or ran before this feature existed) would
-        // render every `system` line as "Speaker ?" instead of falling back to `.systemFallback`
-        // ("system"). `MeetingWorkspaceViewModel+Diarization.swift`'s `currentActiveRanges()` guards
-        // the same way for the live adapter.
-        let activeRanges: [DiarizationActiveRange] = (!turns.isEmpty && diarization.enabled)
-            ? [DiarizationActiveRange(startMs: 0, endMs: nil)]
-            : []
-
         var lines: [TranscriptMarkdownRenderer.Line] = []
         lines.reserveCapacity(refinedSegments.count + transcriptSegments.count)
 
@@ -85,10 +74,7 @@ struct TranscriptMarkdownSource: Sendable {
                         startMs: segment.startMs,
                         endMs: segment.endMs,
                         sourceSegIds: segment.sourceSegIds,
-                        turns: turns,
-                        activeRanges: activeRanges,
-                        assignments: assignments,
-                        speakerNames: speakerNames
+                        speakerLabels: speakerLabels
                     ),
                     text: text,
                     isRawFallback: segment.refinedText == nil
@@ -111,10 +97,7 @@ struct TranscriptMarkdownSource: Sendable {
                         startMs: segment.startMs,
                         endMs: segment.endMs,
                         sourceSegIds: [segment.id],
-                        turns: turns,
-                        activeRanges: activeRanges,
-                        assignments: assignments,
-                        speakerNames: speakerNames
+                        speakerLabels: speakerLabels
                     ),
                     text: segment.text,
                     isRawFallback: true
@@ -129,51 +112,19 @@ struct TranscriptMarkdownSource: Sendable {
 
     /// `mic` never goes through `SpeakerLabelResolver` -- diarization never runs on the mic stream
     /// (`docs/design/13-speaker-diarization.md` §4.5) -- so it is always the injected `selfName`.
-    /// `system` is resolved through `SpeakerLabelResolver.resolve(...)`, with `confirmedAt: .distantPast`
-    /// (a past session's rows are never "(認識中…)": design §3.2(b)) and the per-segment override, if
-    /// any, looked up from `sourceSegIds` (see `firstOverride(sourceSegIds:assignments:)`).
+    /// `system` is resolved through `SessionSpeakerLabels.label(...)`, which also applies any per-segment
+    /// override found among `sourceSegIds`.
     private func speakerName(
         speaker: AudioSourceKind,
         startMs: Int,
         endMs: Int,
         sourceSegIds: [String],
-        turns: [DiarizationTurn],
-        activeRanges: [DiarizationActiveRange],
-        assignments: SpeakerAssignments,
-        speakerNames: [String: String]
+        speakerLabels: SessionSpeakerLabels
     ) -> String {
         guard speaker == .system else {
             return diarization.selfName
         }
-
-        let resolved = SpeakerLabelResolver.resolve(
-            startMs: startMs,
-            endMs: endMs,
-            turns: turns,
-            activeRanges: activeRanges,
-            assignments: assignments,
-            override: firstOverride(sourceSegIds: sourceSegIds, assignments: assignments),
-            confirmedAt: .distantPast,
-            now: Date(),
-            speakerNames: speakerNames
-        )
-        return displayName(for: resolved.label)
-    }
-
-    /// `speaker_assignments.json`'s `segmentOverrides` is keyed by raw `TranscriptSegment.id`, but a
-    /// merged `RefinedSegment` only carries `id == sourceSegIds.first` (`SessionModels.swift:62`) --
-    /// an override pinned to a non-leading covered seg id would otherwise never be found by a plain
-    /// `assignments.segmentOverrides[segment.id]` lookup. Scanning `sourceSegIds` in order and taking
-    /// the first hit recovers that case (design §3.2(b)).
-    private func firstOverride(
-        sourceSegIds: [String], assignments: SpeakerAssignments
-    ) -> SegmentSpeakerOverride? {
-        for segId in sourceSegIds {
-            if let override = assignments.segmentOverrides[segId] {
-                return override
-            }
-        }
-        return nil
+        return displayName(for: speakerLabels.label(startMs: startMs, endMs: endMs, sourceSegIds: sourceSegIds))
     }
 
     /// `ResolvedSpeakerLabel.label` -> Markdown display name (design §4.2's table). `hasOverlapMarker`
@@ -195,15 +146,6 @@ struct TranscriptMarkdownSource: Sendable {
         case .systemFallback:
             return "system"
         }
-    }
-
-    /// `[globalSpeakerId: name]` from every currently-registered voice (design §3.2(b),
-    /// `docs/design/23-speaker-settings-rename.md` §2.2: "現在の登録名が snapshot に優先"). Passed straight
-    /// through to `SpeakerLabelResolver.resolve(...)`'s `speakerNames` parameter, which already
-    /// implements the "current name wins over the frozen `speaker_assignments.json` snapshot" rule.
-    private func currentSpeakerNames() async -> [String: String] {
-        let speakers = await voiceprintStore.listSpeakers()
-        return Dictionary(speakers.map { ($0.id, $0.name) }, uniquingKeysWith: { _, last in last })
     }
 
     // MARK: - Raw/refined text fallback (moved from `WikiExportRenderer.displayText(for:)`, TC1)

@@ -318,24 +318,25 @@ enum PromptCLI {
     /// データ"). `chat` and `final-title` have no contract layer (§2.2: "全文...なし"), so their
     /// rendered output is `policyBody` verbatim.
     private static func renderedSystemPrompt(for id: PromptID, policyBody: String, glossaryHeaderBody: String) -> String {
+        let sampleGlossaryBlock = GlossaryRenderer.render(
+            entries: sampleGlossaryEntries,
+            categories: sampleGlossaryCategories,
+            header: glossaryHeaderBody
+        )
         switch id {
         case .refinement:
             return RefinementPromptBuilder.buildSystemPrompt(
                 ruleBody: policyBody,
                 context: sampleContextMarkdown,
-                glossaryBlock: GlossaryRenderer.render(
-                    entries: sampleGlossaryEntries,
-                    categories: sampleGlossaryCategories,
-                    header: glossaryHeaderBody
-                ),
+                glossaryBlock: sampleGlossaryBlock,
                 dedupSystemLeakSegments: true
             ).prompt
 
         case .summary:
-            return SummaryPromptBuilder.systemPrompt(policyBody: policyBody)
+            return SummaryPromptBuilder.systemPrompt(policyBody: policyBody, glossaryBlock: sampleGlossaryBlock)
 
         case .summaryFinal:
-            return SummaryUpdater.finalRevisionSystemPrompt(policyBody: policyBody)
+            return SummaryUpdater.finalRevisionSystemPrompt(policyBody: policyBody, glossaryBlock: sampleGlossaryBlock)
 
         case .chat, .finalTitle:
             return policyBody

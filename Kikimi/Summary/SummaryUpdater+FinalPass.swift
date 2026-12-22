@@ -94,7 +94,11 @@ extension SummaryUpdater {
         do {
             let result: LLMResult<SummaryFinalRevision> = try await llm.complete(
                 LLMRequest(
-                    system: Self.finalRevisionSystemPrompt(policyBody: promptBodyProvider(.summaryFinal)),
+                    system: Self.finalRevisionSystemPrompt(
+                        policyBody: promptBodyProvider(.summaryFinal),
+                        selfName: diarization.selfName,
+                        glossaryBlock: glossaryBlock()
+                    ),
                     user: userPrompt,
                     schema: SummaryJSONSchema.finalRevisionSchemaJSON,
                     resolved: modelOverride ?? resolvedFinalModel,
@@ -167,7 +171,12 @@ extension SummaryUpdater {
     - decisions / action_items に id は含めない（アプリが dc_001 / ai_001 から採番し直す）
     """
 
-    static func finalRevisionSystemPrompt(policyBody: String) -> String {
+    static func finalRevisionSystemPrompt(
+        policyBody: String,
+        selfName: String = DiarizationConfig.default.selfName,
+        glossaryBlock: String? = nil
+    ) -> String {
         policyBody + "\n\n【出力契約】\n" + finalRevisionContract
+            + SummaryPromptBuilder.nameSections(selfName: selfName, glossaryBlock: glossaryBlock)
     }
 }

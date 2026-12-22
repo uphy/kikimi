@@ -97,6 +97,8 @@ extension MeetingWorkspaceViewModel {
     @MainActor
     static func defaultSummaryUpdaterFactory(_ sessionHandle: SessionHandle) -> SummaryUpdater {
         let summaryConfig = AppConfig.shared.data.summary
+        let glossary = AppConfig.shared.data.glossary
+        let glossaryCategories = AppConfig.shared.data.glossaryCategories
         let llmConfig = AppConfig.shared.data.llm
         let availableProviders = LLMClient.shared.availableProviders
         return SummaryUpdater(
@@ -114,7 +116,17 @@ extension MeetingWorkspaceViewModel {
                 candidates: [summaryConfig.finalModel, summaryConfig.model],
                 config: llmConfig,
                 availableProviders: availableProviders
-            )
+            ),
+            diarization: AppConfig.shared.data.diarization,
+            // `docs/design/55-summary-speaker-names.md` §4. The header is read per call, like every other
+            // summary prompt body (`PromptStore` is safe off the main actor); the terms are a snapshot.
+            glossaryBlock: {
+                GlossaryRenderer.render(
+                    entries: glossary,
+                    categories: glossaryCategories,
+                    header: PromptStore.shared.policyBody(for: .builtin(.glossaryHeader))
+                )
+            }
         )
     }
 

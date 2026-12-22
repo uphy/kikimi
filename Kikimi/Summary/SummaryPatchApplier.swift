@@ -49,7 +49,9 @@ private func applyTitle(_ title: String?, to state: inout SummaryState) {
 private let reservedParticipantNames: Set<String> = Set(AudioSourceKind.allCases.map(\.rawValue))
 
 private func isReservedParticipantName(_ name: String) -> Bool {
-    reservedParticipantNames.contains(name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    // "Speaker 2" / "Speaker ?" tag a voice with no name yet (`docs/design/55-summary-speaker-names.md` §4).
+    return reservedParticipantNames.contains(trimmed) || trimmed.wholeMatch(of: #/speaker (\d+|\?)/#) != nil
 }
 
 private func applyParticipants(_ participantsAdd: [String]?, to state: inout SummaryState) {

@@ -45,7 +45,7 @@ extension SummaryUpdater {
                 )
                 let result: LLMResult<SummaryPatch> = try await llm.complete(
                     LLMRequest(
-                        system: SummaryPromptBuilder.systemPrompt(policyBody: promptBodyProvider(.summary)),
+                        system: incrementalSystemPrompt(),
                         user: userPrompt,
                         schema: SummaryJSONSchema.patchSchemaJSON,
                         resolved: resolved,
@@ -93,27 +93,5 @@ extension SummaryUpdater {
 
         let metaChanged = await applyAutomaticTitle(proposal: state.title)
         eventsContinuation.yield(SummaryUpdateEvent(summaryMarkdown: renderedMarkdown, metaChanged: metaChanged))
-    }
-
-    /// Full transcript (refined preferred), `startMs` ascending, no cursor filtering. Used by
-    /// `performRegeneration()` (§6) and, since `summary-quality-topics-and-final-pass.md` §7.2,
-    /// shared with `+FinalPass.swift`'s `performFinalPass(modelOverride:)`. Not `private` for that
-    /// reason (was `private` before the final pass needed it too).
-    func loadAllSegmentsSorted() async throws -> [SummarySegmentInput] {
-        let transcriptSegments = try await sessionHandle.readTranscriptSegments()
-        let refinedSegments = try await sessionHandle.readRefinedSegments()
-        // §15.2.5: same `sourceSegIds`-expansion + last-wins robustness as `loadPendingInput()`
-        // above (03-refinement-batch.md §3.2 "防御の二重化").
-        let refinedById = refinedSegments.indexedBySourceSegId()
-
-        return transcriptSegments.compactMap { transcript in
-            if let refined = refinedById[transcript.id], let refinedText = refined.refinedText {
-                // Same drop rule as `loadPendingInput()`: empty refined text = segment judged
-                // meaningless by refinement, excluded from summary input.
-                guard !refinedText.isEmpty else { return nil }
-                return SummarySegmentInput(id: transcript.id, startMs: transcript.startMs, speaker: transcript.speaker, text: refinedText)
-            }
-            return SummarySegmentInput(id: transcript.id, startMs: transcript.startMs, speaker: transcript.speaker, text: transcript.text)
-        }.sorted { $0.startMs < $1.startMs }
     }
 }

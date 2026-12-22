@@ -291,7 +291,7 @@ struct PromptCLITests {
         #expect(result.stdout.joined == PromptSpec.spec(for: .finalTitle).defaultBody)
     }
 
-    @Test("rendering summary with no override matches SummaryPromptBuilder.systemPrompt(policyBody:) applied to the default body")
+    @Test("rendering summary with no override matches SummaryPromptBuilder.systemPrompt(policyBody:) applied to the default body, followed by the sample glossary")
     func renderSummaryDefaultMatchesDirectBuilderCall() {
         let dir = makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -300,7 +300,8 @@ struct PromptCLITests {
         #expect(result.code == 0)
 
         let expected = SummaryPromptBuilder.systemPrompt(policyBody: PromptSpec.spec(for: .summary).defaultBody)
-        #expect(result.stdout.joined == expected)
+        #expect(result.stdout.joined.hasPrefix(expected + "\n\n" + GlossaryRenderer.defaultHeader))
+        #expect(result.stdout.joined.contains("- ねこすけ → nekosuke"))
     }
 
     @Test("rendering a prompt with a builder (refinement) is deterministic across repeated calls with no override present")

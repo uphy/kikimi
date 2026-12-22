@@ -21,7 +21,8 @@ struct SummaryPromptBuilderTests {
 
         let prompt = SummaryPromptBuilder.systemPrompt(policyBody: policyBody)
 
-        #expect(prompt == policyBody + "\n\n【patch 契約】\n" + SummaryPromptBuilder.patchContract)
+        #expect(prompt == policyBody + "\n\n【patch 契約】\n" + SummaryPromptBuilder.patchContract
+            + SummaryPromptBuilder.nameSections(selfName: "自分", glossaryBlock: nil))
         #expect(prompt.hasPrefix(policyBody))
         #expect(prompt.contains("【patch 契約】"))
     }
