@@ -38,6 +38,7 @@ struct ProfilesSettingsTab: View {
                         ProfileRow(
                             profile: profile,
                             onRename: { newName in rename(profile, to: newName) },
+                            onSetLLMModel: { model in setLLMModel(profile, to: model) },
                             onRevealInFinder: { revealInFinder(profile) },
                             onDelete: { pendingDeleteProfile = profile }
                         )
@@ -124,6 +125,17 @@ struct ProfilesSettingsTab: View {
         }
     }
 
+    private func setLLMModel(_ profile: MeetingProfile, to model: String) {
+        Task {
+            do {
+                try await MeetingProfileStore.shared.setLLMModel(id: profile.id, to: model.isEmpty ? nil : model)
+            } catch {
+                errorMessage = String(describing: error)
+            }
+            await refresh()
+        }
+    }
+
     private func delete(_ profile: MeetingProfile) {
         Task {
             do {
@@ -159,6 +171,8 @@ private struct ProfileRow: View {
     /// Called with the trimmed, non-empty, actually-changed new name (mirrors
     /// `VoiceprintSpeakerRow.onRename`'s contract).
     let onRename: (String) -> Void
+    /// Called with a ModelRef, or an empty string to follow the global settings.
+    let onSetLLMModel: (String) -> Void
     let onRevealInFinder: () -> Void
     let onDelete: () -> Void
 
@@ -184,6 +198,14 @@ private struct ProfileRow: View {
                     ProfileBadge(label: "Watchers", isPresent: !(profile.enabledWatchers ?? []).isEmpty)
                     ProfileBadge(label: "参加者", isPresent: !(profile.participantIds ?? []).isEmpty)
                 }
+                ModelAssignmentPicker(
+                    label: "LLM の送り先",
+                    value: Binding(get: { profile.llmModel ?? "" }, set: onSetLLMModel),
+                    aliasNames: ModelMenuItems.aliasNames(config: AppConfig.shared.data.llm),
+                    unsetLabel: "全体の設定に従う"
+                )
+                .fixedSize()
+                .help("profile.yaml: llm_model。この会議の整形・サマリ・チャット・Watcher のすべてに効きます。次に作るセッションから反映されます")
             }
             Spacer()
             Button("Finder で表示", action: onRevealInFinder)

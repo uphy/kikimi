@@ -198,6 +198,9 @@ enum LLMClientError: Error, Equatable, Sendable {
     /// (§3.2), so this is a last line of defense against a DI/wiring bug (or a future call site
     /// that skips the resolver) rather than something a normal config mistake reaches.
     case unknownProvider(name: String)
+    /// The request resolved to `ModelResolver.disabled` (`docs/design/56-llm-send-policy.md` §2):
+    /// nothing was sent.
+    case sendingDisabled
 }
 
 extension LLMClientError: LocalizedError {
@@ -228,6 +231,8 @@ extension LLMClientError: LocalizedError {
             return "OpenAI-compatible endpoint request failed: \(description)"
         case .unknownProvider(let name):
             return "no LLM backend registered for provider \"\(name)\""
+        case .sendingDisabled:
+            return "LLM に送らない設定です"
         }
     }
 }

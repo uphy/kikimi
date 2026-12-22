@@ -51,8 +51,10 @@ struct LLMModelsSection: View {
         } footer: {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Effort・Timeout はこのモデルを使う全機能に効きます（Timeout は延長のみ。0 で未設定）。")
-                if appConfig.data.llm.defaultAlias.isEmpty {
+                if appConfig.data.llm.isLegacySentinelDefault {
                     Text("デフォルトが未指定です。内蔵既定（\(ModelResolver.builtinModelName)）が使われます。")
+                } else if ["", ModelResolver.disabledRef].contains(appConfig.data.llm.defaultAlias) {
+                    Text("デフォルトが未指定です。モデルを選んでいない機能と会議は、どこにも送りません。")
                 }
             }
             .font(.caption)

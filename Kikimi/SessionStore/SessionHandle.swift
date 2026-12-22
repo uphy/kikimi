@@ -39,6 +39,8 @@ actor SessionHandle {
 
     let sessionId: String
     let directoryURL: URL
+    /// `SessionMeta.llmModel`, fixed at Draft creation, readable without `await`.
+    let llmModel: String?
 
     /// In-memory cache of `meta.json`, mutated via `updateMeta(_:)`. See that method's doc comment
     /// for when a mutation is written to disk immediately versus deferred (section 7).
@@ -84,6 +86,7 @@ actor SessionHandle {
     ) {
         self.directoryURL = directoryURL
         self.sessionId = meta.id
+        self.llmModel = meta.llmModel
         self.meta = meta
         self.jsonEncoder = SessionJSONCoding.makeEncoder()
         self.jsonDecoder = SessionJSONCoding.makeDecoder()

@@ -199,7 +199,7 @@ enum ModelResolver {
 | 2 | 機能内の特化設定 | `summary.final_model`、Watcher frontmatter `model:`（`candidates` の先頭要素） |
 | 3 | 機能別設定 | `refinement.model` / `summary.model` / `chat.model` / `watchers.default_model` / `dictation.model`（`candidates` の後続要素） |
 | 4 | `llm.default` | alias 名。未指定・不正なら次段（resolver 内部で処理） |
-| 5 | builtin 既定 | `kind: claude-cli` の暗黙プロバイダ + `claude-haiku-4-5-20251001`（同上） |
+| 5 | builtin 既定 | `kind: claude-cli` の暗黙プロバイダ + `claude-haiku-4-5-20251001`（同上）。**旧形式と config なしの起動だけ**。新形式は送らない（56 章 §2） |
 
 - 段 2・3 は呼び出し側が**候補列**として渡す（例: finalPass は
   `candidates: [config.finalModel, config.model]`、watcher は
@@ -458,7 +458,7 @@ UI は編集ビュー、という既存構造は変えない。
 | 事象 | 振る舞い |
 |---|---|
 | 機能側フィールドが未定義 alias / `availableProviders` に無いプロバイダを参照（再起動前に Settings で追加したプロバイダを含む） | warning + 次候補 → `llm.default` → builtin 既定へフォールスルー（§3.2）。呼び出しは止まらない |
-| `llm.default` 自体が不正 | warning + builtin 既定（claude-cli + haiku）。旧形式の sentinel default はモデル名を持たないため alias としては常にこの扱い（dictation だけは §4 の据え置きで先に `watchers.default_model` へ落ちる） |
+| `llm.default` 自体が不正・空 | 新形式は warning + どこにも送らない（56 章 §2）。旧形式の sentinel default はモデル名を持たないため alias としては常にこの扱い（dictation だけは §4 の据え置きで先に `watchers.default_model` へ落ちる） |
 | `providers` が空 / `llm:` セクションなし | builtin 既定で従来どおり動く（config なし起動の性質維持） |
 | 未知 `kind` のプロバイダ定義 | decode 時 warning + レジストリ除外。参照はフォールスルー |
 | レジストリに無いプロバイダ名が `LLMRequest.provider` に到達 | `unknownProvider`（fatal 分類。設定不備）。resolver が `availableProviders` で検証するため正規経路では到達しない最終防衛線（§5.2） |

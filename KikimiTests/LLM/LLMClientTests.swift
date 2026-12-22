@@ -248,6 +248,22 @@ struct LLMClientTests {
         }
     }
 
+    @Test("the disabled provider never reaches a backend, even one registered as \"none\"")
+    func disabledProviderSendsNothing() async throws {
+        let runner = FakeProcessRunner(stdoutToReturn: makeCLIResponseLine())
+        let client = LLMClient(backends: ["none": ClaudeCLIBackend(runner: runner)], defaultProviderName: "none")
+        var request = makeRequest()
+
+        for provider in ["none", nil] {
+            request.provider = provider
+            await #expect(throws: LLMClientError.sendingDisabled) {
+                let _: LLMResult<SamplePayload> = try await client.complete(request)
+            }
+            await #expect(throws: LLMClientError.sendingDisabled) { _ = try await client.completeRaw(request) }
+        }
+        #expect(await runner.callCount == 0)
+    }
+
     @Test("init(backend:) back-compat: a request with provider == nil reaches the single registered backend")
     func initBackendBackCompatDispatchesNilProviderRequests() async throws {
         let runner = FakeProcessRunner(stdoutToReturn: makeCLIResponseLine())

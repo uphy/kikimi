@@ -460,4 +460,34 @@ struct SessionStoreDraftSeedTests {
         // With the flag released the session can now be deleted.
         try await store.deleteSession(created.meta.id)
     }
+
+    // MARK: - meta.llmModel (docs/design/56-llm-send-policy.md §3)
+
+    @Test("the profile's llm_model reaches the session, survives reopening, and is copied by basedOn")
+    func llmModelIsCarried() async throws {
+        let root = makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let profiles = root.appendingPathComponent("profiles", isDirectory: true)
+        try writeProfile(id: "customer", in: profiles)
+        try await MeetingProfileStore(directoryURL: profiles).setLLMModel(id: "customer", to: "none")
+
+        let (store, sessionsRoot) = makeStore(root: root, profilesDirectoryURL: profiles)
+        let first = try await store.createDraftSession(seed: .profile(id: "customer")).meta
+        #expect(first.llmModel == "none")
+
+        let reopened = SessionStore(sessionsRootDirectory: sessionsRoot)
+        #expect(try await reopened.openSession(first.id).llmModel == "none")
+        #expect(try await store.createDraftSession(seed: .basedOn(sessionId: first.id)).meta.llmModel == "none")
+    }
+
+    @Test("a plain session follows config.yaml; a source that cannot be read sends nothing")
+    func llmModelFallbacks() async throws {
+        let root = makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (store, _) = makeStore(root: root)
+
+        #expect(try await store.createDraftSession(seed: .none).meta.llmModel == nil)
+        #expect(try await store.createDraftSession(seed: .profile(id: "missing")).meta.llmModel == "none")
+        #expect(try await store.createDraftSession(seed: .basedOn(sessionId: "2026-01-01T00-00-00_deadbeef")).meta.llmModel == "none")
+    }
 }

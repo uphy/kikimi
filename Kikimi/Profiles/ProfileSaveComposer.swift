@@ -53,19 +53,24 @@ enum ProfileSaveComposer {
         var enabledWatcherIds: [String]
         var presetWatcherIds: Set<String>
         var participantIds: [String]
+        /// The session's own `llm_model`, always carried over: a profile saved from a meeting that
+        /// sends nothing must not start sending.
+        var llmModel: String?
 
         init(
             context: String,
             summaryTemplate: String,
             enabledWatcherIds: [String],
             presetWatcherIds: Set<String>,
-            participantIds: [String]
+            participantIds: [String],
+            llmModel: String? = nil
         ) {
             self.context = context
             self.summaryTemplate = summaryTemplate
             self.enabledWatcherIds = enabledWatcherIds
             self.presetWatcherIds = presetWatcherIds
             self.participantIds = participantIds
+            self.llmModel = llmModel
         }
     }
 
@@ -139,7 +144,8 @@ enum ProfileSaveComposer {
             context: selection.includeContext ? source.context : nil,
             summaryTemplate: selection.includeSummaryTemplate ? source.summaryTemplate : nil,
             enabledWatchers: enabledWatchers,
-            participantIds: selection.includeParticipants ? source.participantIds : nil
+            participantIds: selection.includeParticipants ? source.participantIds : nil,
+            llmModel: source.llmModel
         )
         return Result(draft: draft, excludedWatcherIds: excludedWatcherIds)
     }

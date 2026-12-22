@@ -92,6 +92,7 @@ participant_ids:                 # 任意。声紋 speaker id（docs/design/22 �
 
 - `enabled_watchers` は**キーの有無で意味が変わる**: キーが存在すれば空リストでもそれを採用
   （= 何も enable しないプロファイル）。キーが無ければ `default_watchers.yaml` を使う
+- `llm_model` は任意。この会議の LLM の送り先（`56-llm-send-policy.md` §3）
 - `participant_ids` は複製時に `participants.json` の `participant_ids` として書かれる。
   `removed_participant_ids` はプロファイルに持たない（削除記録はセッション内でのみ意味を持つ。
   `docs/design/22-participant-hints.md` §1.3 の規則をそのまま踏襲）

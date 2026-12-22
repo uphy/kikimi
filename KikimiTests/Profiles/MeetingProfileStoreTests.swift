@@ -519,4 +519,21 @@ struct MeetingProfileStoreTests {
             try await store.rename(id: "nonexistent", newName: "x")
         }
     }
+
+    @Test("llm_model survives an overwrite that does not mention it and a rename, and nil removes the key")
+    func llmModelRoundTrip() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("llm-model-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = MeetingProfileStore(directoryURL: root)
+        var draft = MeetingProfileDraft(id: "customer", name: "a", llmModel: "none")
+        try await store.save(draft, overwrite: false)
+        draft.llmModel = nil
+        try await store.save(draft, overwrite: true)
+        try await store.rename(id: "customer", newName: "b")
+        #expect(await store.read(id: "customer")?.llmModel == "none")
+
+        try await store.setLLMModel(id: "customer", to: nil)
+        #expect(await store.read(id: "customer")?.llmModel == nil)
+        #expect(await store.read(id: "customer")?.name == "b")
+    }
 }

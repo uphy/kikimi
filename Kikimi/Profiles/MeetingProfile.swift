@@ -26,6 +26,9 @@ struct MeetingProfile: Identifiable, Equatable, Sendable {
     /// `participants.json` on Draft creation, §4); an empty array means the key was present but
     /// empty (write an empty roster).
     var participantIds: [String]?
+    /// `profile.yaml`'s `llm_model` (`docs/design/56-llm-send-policy.md` §3). `nil` follows
+    /// `config.yaml`; `ModelResolver.disabledRef` sends nothing.
+    var llmModel: String?
     /// Whether `profiles/<id>/context.md` exists and was readable when this value was produced.
     let hasContext: Bool
     /// Whether `profiles/<id>/summary_template.md` exists and was readable when this value was
@@ -61,6 +64,8 @@ struct MeetingProfileDraft: Equatable, Sendable {
     /// `nil` means leave the `participant_ids` key untouched (see `enabledWatchers`'s doc comment).
     /// An empty array means write the key with an empty list.
     var participantIds: [String]?
+    /// `nil` means leave the `llm_model` key untouched (see `enabledWatchers`'s doc comment).
+    var llmModel: String?
 }
 
 // MARK: - MeetingProfileManifest
@@ -81,11 +86,13 @@ struct MeetingProfileManifest: Codable, Equatable, Sendable {
     var description: String?
     var enabledWatchers: [String]?
     var participantIds: [String]?
+    var llmModel: String?
 
     enum CodingKeys: String, CodingKey {
         case name
         case description
         case enabledWatchers = "enabled_watchers"
         case participantIds = "participant_ids"
+        case llmModel = "llm_model"
     }
 }

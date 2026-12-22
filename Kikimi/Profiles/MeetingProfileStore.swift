@@ -183,7 +183,8 @@ actor MeetingProfileStore {
                 name: draft.name,
                 description: draft.description ?? existingManifest?.description,
                 enabledWatchers: draft.enabledWatchers ?? existingManifest?.enabledWatchers,
-                participantIds: draft.participantIds ?? existingManifest?.participantIds
+                participantIds: draft.participantIds ?? existingManifest?.participantIds,
+                llmModel: draft.llmModel ?? existingManifest?.llmModel
             )
             let manifestText = try YAMLEncoder().encode(manifest)
             try manifestText.write(to: tempURL.appendingPathComponent(Self.manifestFilename), atomically: true, encoding: .utf8)
@@ -241,6 +242,15 @@ actor MeetingProfileStore {
     /// - Throws: `MeetingProfileStoreError.notFound` if `id` is invalid or `profile.yaml` is
     ///   missing/undecodable; `.writeFailed` if the rewrite itself fails.
     func rename(id: String, newName: String) throws {
+        try updateManifest(id: id) { $0.name = newName }
+    }
+
+    /// Rewrites `profile.yaml`'s `llm_model` (`docs/design/56-llm-send-policy.md` §4). `nil` removes the key.
+    func setLLMModel(id: String, to llmModel: String?) throws {
+        try updateManifest(id: id) { $0.llmModel = llmModel }
+    }
+
+    private func updateManifest(id: String, _ mutate: (inout MeetingProfileManifest) -> Void) throws {
         guard MeetingProfileIdValidation.validate(id) else {
             throw MeetingProfileStoreError.notFound(id)
         }
@@ -248,12 +258,12 @@ actor MeetingProfileStore {
             throw MeetingProfileStoreError.notFound(id)
         }
         let manifestURL = profileDirectoryURL(id: id).appendingPathComponent(Self.manifestFilename)
-        manifest.name = newName
+        mutate(&manifest)
         do {
             let newText = try YAMLEncoder().encode(manifest)
             try newText.write(to: manifestURL, atomically: true, encoding: .utf8)
         } catch {
-            Self.logger.error("Failed to rename profile \(id, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            Self.logger.error("Failed to update profile \(id, privacy: .public): \(error.localizedDescription, privacy: .public)")
             throw MeetingProfileStoreError.writeFailed(id: id, reason: error.localizedDescription)
         }
     }
@@ -291,6 +301,7 @@ actor MeetingProfileStore {
             description: manifest.description,
             enabledWatchers: manifest.enabledWatchers,
             participantIds: manifest.participantIds,
+            llmModel: manifest.llmModel,
             hasContext: fileManager.isReadableFile(atPath: contextURL.path),
             hasSummaryTemplate: fileManager.isReadableFile(atPath: summaryTemplateURL.path)
         )

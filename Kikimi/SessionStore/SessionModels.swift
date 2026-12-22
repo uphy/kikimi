@@ -215,6 +215,10 @@ struct SessionMeta: Codable, Sendable, Equatable {
     /// at display time). Exclusive with `basedOnSession` (`DraftSeed` is an enum, so a Draft is
     /// seeded from at most one of "based on session" / "profile" / neither).
     var profileId: String?
+    /// Where this meeting's text may go (`docs/design/56-llm-send-policy.md` §3): a ModelRef that
+    /// beats every per-feature model setting, or `ModelResolver.disabledRef` for nowhere. `nil`
+    /// follows `config.yaml`.
+    var llmModel: String?
     /// Set only for sessions started by the Meet auto-record feature (`docs/design/50-meet-auto-record.md`
     /// §3.1). `nil` for manual sessions and for `meta.json` files that predate this field.
     var autoRecord: AutoRecordMeta?
@@ -236,6 +240,7 @@ struct SessionMeta: Codable, Sendable, Equatable {
         recordings: [RecordingSegment] = [],
         basedOnSession: String?,
         profileId: String? = nil,
+        llmModel: String? = nil,
         autoRecord: AutoRecordMeta? = nil,
         segmentCount: Int,
         refinedCount: Int,
@@ -254,6 +259,7 @@ struct SessionMeta: Codable, Sendable, Equatable {
         self.recordings = recordings
         self.basedOnSession = basedOnSession
         self.profileId = profileId
+        self.llmModel = llmModel
         self.autoRecord = autoRecord
         self.segmentCount = segmentCount
         self.refinedCount = refinedCount
@@ -295,6 +301,7 @@ struct SessionMeta: Codable, Sendable, Equatable {
         recordings = try container.decodeIfPresent([RecordingSegment].self, forKey: .recordings) ?? []
         basedOnSession = try container.decodeIfPresent(String.self, forKey: .basedOnSession)
         profileId = try container.decodeIfPresent(String.self, forKey: .profileId)
+        llmModel = try container.decodeIfPresent(String.self, forKey: .llmModel)
         autoRecord = try container.decodeIfPresent(AutoRecordMeta.self, forKey: .autoRecord)
         segmentCount = try container.decode(Int.self, forKey: .segmentCount)
         refinedCount = try container.decode(Int.self, forKey: .refinedCount)

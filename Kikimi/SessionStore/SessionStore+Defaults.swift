@@ -179,6 +179,31 @@ extension SessionStore {
         }
     }
 
+    /// Resolves `meta.llmModel` for `createDraftSession(seed:)` (`docs/design/56-llm-send-policy.md`
+    /// §3). Unlike the prep files, a source that cannot be read sends nothing instead of falling back
+    /// to the global default, which might be a destination the source had ruled out.
+    func loadInitialLLMModel(appliedSeed: AppliedDraftSeed, profile: MeetingProfile?) -> String? {
+        switch appliedSeed {
+        case .none:
+            return nil
+        case .profile:
+            return profile?.llmModel
+        case .profileFallback:
+            return ModelResolver.disabledRef
+        case .basedOn(let sourceSessionId):
+            let url = sessionsRootDirectory.appendingPathComponent(sourceSessionId, isDirectory: true)
+                .appendingPathComponent("meta.json")
+            guard
+                let data = try? Data(contentsOf: url),
+                let source = try? SessionJSONCoding.makeDecoder().decode(SessionMeta.self, from: data)
+            else {
+                logger.warning("Could not read meta.json from source session \(sourceSessionId, privacy: .public); sending nothing to LLMs")
+                return ModelResolver.disabledRef
+            }
+            return source.llmModel
+        }
+    }
+
     /// Resolves the initial `watchers/enabled.yaml` contents for `createDraftSession(seed:)`
     /// (`docs/design/41-meeting-profiles.md` §4's table, row 3 / kikimi.md 9 章): a resolved
     /// `.profile` seed's own `enabled_watchers` first *if the key is present* (an explicit empty

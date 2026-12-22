@@ -161,6 +161,9 @@ actor LLMClient: LLMCompleting {
     /// `availableProviders` before ever producing a request that reaches here (§5.2).
     private func backend(for providerName: String?) throws -> LLMBackend {
         let name = providerName ?? defaultProviderName
+        // Checked before the cache and `providerConfigs`, so not even a provider the user happened to
+        // name "none" can receive a request that was resolved to "send nothing".
+        guard name != ModelResolver.disabledRef else { throw LLMClientError.sendingDisabled }
         if let cached = backends[name] {
             return cached
         }

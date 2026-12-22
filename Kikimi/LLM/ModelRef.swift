@@ -46,6 +46,34 @@ struct ResolvedModel: Sendable, Equatable {
 /// input is a parameter, nothing is read from `AppConfig.shared` or `LLMClient.shared` directly, so
 /// every rule in §3.1/§3.2/§3.3 is independently unit-testable.
 enum ModelResolver {
+    /// Reserved ModelRef meaning "send nothing to any LLM" (`docs/design/56-llm-send-policy.md` §2).
+    /// Doubles as the provider name of the `ResolvedModel` it resolves to, which `LLMClient` refuses
+    /// before touching any backend. Wins over a user-defined alias or provider of the same name.
+    static let disabledRef = "none"
+    static let disabled = ResolvedModel(provider: disabledRef, model: disabledRef)
+
+    /// Resolves a model for one meeting, whose own destination (`SessionMeta.llmModel`) beats every
+    /// per-feature setting. An unresolvable session destination sends nothing: falling back to
+    /// `llm.default` could reach a provider this meeting was meant to stay away from.
+    static func resolve(
+        sessionModel: String?,
+        candidates: [String?],
+        config: LLMConfig,
+        availableProviders: Set<String>
+    ) -> ResolvedModel {
+        guard let sessionModel, !sessionModel.isEmpty else {
+            return resolve(candidates: candidates, config: config, availableProviders: availableProviders)
+        }
+        guard sessionModel != disabledRef else { return disabled }
+        if let resolved = resolveCandidate(
+            sessionModel, config: config, availableProviders: availableProviders, allowBareModelFallback: true
+        ) {
+            return resolved
+        }
+        logger.warning("Session llm_model \"\(sessionModel, privacy: .public)\" did not resolve; sending nothing")
+        return disabled
+    }
+
     /// §3.2 step 5's builtin fallback: a `claude-cli` provider named `"claude"`, always considered to
     /// exist even when `llm.providers` (or `availableProviders`) is empty ("`llm.providers` が空でも
     /// 成立する... 既存の「config なしで動く」性質を保つ").
@@ -73,6 +101,7 @@ enum ModelResolver {
         availableProviders: Set<String>
     ) -> ResolvedModel {
         for candidate in candidates {
+            if candidate == disabledRef { return disabled }
             if let resolved = resolveCandidate(
                 candidate,
                 config: config,
@@ -82,6 +111,8 @@ enum ModelResolver {
                 return resolved
             }
         }
+
+        if config.defaultAlias == disabledRef { return disabled }
 
         // §3.2 step 4: `llm.default`. Rule 3 (bare model name) is deliberately not applied to this
         // candidate itself -- "default の解決結果のプロバイダ" has no meaning when the string being
@@ -96,14 +127,14 @@ enum ModelResolver {
         ) {
             return resolved
         }
-        // §10's "llm.default 自体が不正 → warning + builtin 既定". `resolveCandidate` stays silent
-        // on the undefined-alias path (it can't tell `llm.default` from an ordinary candidate), so
-        // the design-mandated warning is emitted here -- but only for a *set* default; an empty one
-        // (including the legacy sentinel, whose defaultAlias is empty) is the normal builtin path.
-        if !config.defaultAlias.isEmpty {
+        // `docs/design/56-llm-send-policy.md` §2: an unset or unresolvable `llm.default` sends nothing
+        // rather than silently reaching the builtin Claude provider. Only a legacy config or a fresh
+        // install (both carry the sentinel) still gets the builtin default.
+        guard config.isLegacySentinelDefault else {
             logger.warning(
-                "llm.default \"\(config.defaultAlias, privacy: .public)\" did not resolve; using builtin default"
+                "llm.default \"\(config.defaultAlias, privacy: .public)\" did not resolve; sending nothing"
             )
+            return disabled
         }
 
         // §3.2 step 5.

@@ -11,6 +11,8 @@ enum ModelAssignmentSelection: Equatable {
     /// The persisted field is empty -- "デフォルト"（§9 の統一仕様。以前フィールドごとに違った
     /// `allowsUnset` 分岐は廃止し、全フィールドで空 = デフォルトに統一した）。
     case unset
+    /// `ModelResolver.disabledRef` -- "送らない" (`docs/design/56-llm-send-policy.md` §4).
+    case disabled
     /// The persisted field exactly matches one of `knownAliasNames` (`ModelMenuItems.aliasNames(config:)`
     /// order -- every `llm.models` alias, name-sorted; no reserved names, §2.1).
     case alias(String)
@@ -25,6 +27,9 @@ enum ModelAssignmentSelection: Equatable {
         if raw.isEmpty {
             return .unset
         }
+        if raw == ModelResolver.disabledRef {
+            return .disabled
+        }
         if knownAliasNames.contains(raw) {
             return .alias(raw)
         }
@@ -35,6 +40,7 @@ enum ModelAssignmentSelection: Equatable {
     var rawValue: String {
         switch self {
         case .unset: return ""
+        case .disabled: return ModelResolver.disabledRef
         case .alias(let name): return name
         case .direct(let value): return value
         }

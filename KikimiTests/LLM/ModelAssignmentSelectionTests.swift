@@ -63,4 +63,11 @@ struct ModelAssignmentSelectionTests {
             #expect(selection.rawValue == raw)
         }
     }
+
+    @Test("\"none\" parses as disabled and round-trips")
+    func noneIsDisabled() {
+        let selection = ModelAssignmentSelection.parse("none", knownAliasNames: ["none"])
+        #expect(selection == .disabled)
+        #expect(selection.rawValue == "none")
+    }
 }

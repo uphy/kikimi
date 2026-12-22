@@ -101,15 +101,15 @@ struct ModelResolverTests {
         #expect(resolved == ResolvedModel(provider: "claude", model: "claude-haiku-4-5-20251001"))
     }
 
-    @Test("every candidate invalid falls through llm.default and finally to the builtin default")
-    func everyCandidateInvalidFallsThroughToBuiltinDefault() {
+    @Test("every candidate invalid falls through llm.default and finally sends nothing")
+    func everyCandidateInvalidSendsNothing() {
         let config = newFormatConfig(providers: [:], models: [:], defaultAlias: "does-not-exist")
         let resolved = ModelResolver.resolve(
             candidates: ["also-undefined/model", nil, ""],
             config: config,
             availableProviders: []
         )
-        #expect(resolved == ResolvedModel(provider: ModelResolver.builtinProviderName, model: ModelResolver.builtinModelName))
+        #expect(resolved == ModelResolver.disabled)
     }
 
     @Test("nil and empty-string candidates are skipped silently, falling straight to the next candidate")
@@ -134,7 +134,7 @@ struct ModelResolverTests {
             models: [:]
         )
         let resolved = ModelResolver.resolve(candidates: ["azure/gpt-4"], config: config, availableProviders: ["claude"])
-        #expect(resolved == ResolvedModel(provider: ModelResolver.builtinProviderName, model: ModelResolver.builtinModelName))
+        #expect(resolved == ModelResolver.disabled)
     }
 
     // MARK: - Collision priority
@@ -167,7 +167,7 @@ struct ModelResolverTests {
     func undefinedAutoFallsBackToBuiltin() {
         let config = newFormatConfig(providers: [:], models: [:])
         let resolved = ModelResolver.resolve(candidates: ["auto"], config: config, availableProviders: [])
-        #expect(resolved == ResolvedModel(provider: ModelResolver.builtinProviderName, model: ModelResolver.builtinModelName))
+        #expect(resolved == ModelResolver.disabled)
     }
 
     @Test("an undefined \"premium\" candidate is just an ordinary bare model name now -- it never falls back to \"auto\"'s definition, and never inherits its params")
@@ -192,14 +192,14 @@ struct ModelResolverTests {
         #expect(resolved == ResolvedModel(provider: "claude", model: "claude-sonnet-5"))
     }
 
-    @Test("a bare model name candidate falls through to the builtin default when llm.default names an alias that llm.models never defines")
+    @Test("a bare model name candidate sends nothing when llm.default names an alias that llm.models never defines")
     func bareModelNameFallsBackToBuiltinWhenDefaultAliasIsUndefined() {
         // "auto" is llm.default here but llm.models never defines it (§2.1: "llm.default が指す定義が
         // 無ければ warning + builtin 既定へフォールスルー") -- rule 3 has no default provider to borrow,
         // so the candidate's own model name ("claude-sonnet-5") is discarded, not just its provider.
         let config = newFormatConfig(providers: [:], models: [:], defaultAlias: "auto")
         let resolved = ModelResolver.resolve(candidates: ["claude-sonnet-5"], config: config, availableProviders: [])
-        #expect(resolved == ResolvedModel(provider: ModelResolver.builtinProviderName, model: ModelResolver.builtinModelName))
+        #expect(resolved == ModelResolver.disabled)
     }
 
     // MARK: - Rule 1: alias definition with no provider (bare short-form) borrows the default's provider
@@ -229,7 +229,7 @@ struct ModelResolverTests {
             defaultAlias: "auto"
         )
         let resolved = ModelResolver.resolve(candidates: ["bare"], config: config, availableProviders: ["claude"])
-        #expect(resolved == ResolvedModel(provider: ModelResolver.builtinProviderName, model: ModelResolver.builtinModelName))
+        #expect(resolved == ModelResolver.disabled)
     }
 
     // MARK: - Step 4 (`llm.default`) reached once every explicit candidate is exhausted
@@ -252,7 +252,7 @@ struct ModelResolverTests {
         #expect(resolved == ResolvedModel(provider: "azure", model: "gpt-4o-mini"))
     }
 
-    @Test("llm.default naming an alias llm.models never defines falls through to the builtin default, even when a different alias happens to be named \"auto\"")
+    @Test("llm.default naming an alias llm.models never defines sends nothing, even when a different alias happens to be named \"auto\"")
     func llmDefaultUndefinedAliasDoesNotFallBackToAuto() {
         let config = newFormatConfig(
             providers: ["claude": .claudeCLI(.default)],
@@ -260,7 +260,7 @@ struct ModelResolverTests {
             defaultAlias: "premium"
         )
         let resolved = ModelResolver.resolve(candidates: [], config: config, availableProviders: ["claude"])
-        #expect(resolved == ResolvedModel(provider: ModelResolver.builtinProviderName, model: ModelResolver.builtinModelName))
+        #expect(resolved == ModelResolver.disabled)
     }
 
     // MARK: - resolveDefaultProvider's own branches (rule 3's "default's provider" lookup)
@@ -276,11 +276,11 @@ struct ModelResolverTests {
         #expect(resolved == ResolvedModel(provider: "claude", model: "gpt-4o-mini"))
     }
 
-    @Test("a bare model name candidate falls back to the plain builtin default when llm.default names an undefined alias")
-    func bareModelNameFallsBackToBuiltinWhenDefaultAliasUndefined() {
+    @Test("a bare model name candidate sends nothing when llm.default names an undefined alias")
+    func bareModelNameSendsNothingWhenDefaultAliasUndefined() {
         let config = newFormatConfig(providers: [:], models: [:], defaultAlias: "premium")
         let resolved = ModelResolver.resolve(candidates: ["claude-sonnet-5"], config: config, availableProviders: [])
-        #expect(resolved == ResolvedModel(provider: ModelResolver.builtinProviderName, model: ModelResolver.builtinModelName))
+        #expect(resolved == ModelResolver.disabled)
     }
 
     @Test("a bare model name borrows the provider half of llm.default when llm.default itself is a \"provider/model\" string")
@@ -333,5 +333,46 @@ struct ModelResolverTests {
     @Test("resolvedTimeoutSeconds passes through the function-side default when the model definition has none")
     func resolvedTimeoutPassesThroughWhenModelDefinitionHasNone() {
         #expect(ModelResolver.resolvedTimeoutSeconds(functionDefaultSeconds: 60, modelDefinitionSeconds: nil) == 60)
+    }
+
+    // MARK: - Send policy (docs/design/56-llm-send-policy.md)
+
+    @Test("a config with the sentinel default (fresh install / legacy) still reaches the builtin default")
+    func sentinelDefaultStillReachesBuiltin() {
+        let resolved = ModelResolver.resolve(candidates: [""], config: .default, availableProviders: ["claude"])
+        #expect(resolved == ResolvedModel(provider: ModelResolver.builtinProviderName, model: ModelResolver.builtinModelName))
+    }
+
+    @Test("an unset or \"none\" llm.default sends nothing", arguments: ["", "none"])
+    func unsetDefaultSendsNothing(defaultAlias: String) {
+        let config = newFormatConfig(defaultAlias: defaultAlias)
+        #expect(ModelResolver.resolve(candidates: [""], config: config, availableProviders: ["claude"]) == ModelResolver.disabled)
+    }
+
+    @Test("a \"none\" candidate stops there, even with a usable llm.default and an alias of the same name")
+    func noneCandidateWins() {
+        let config = newFormatConfig(models: [
+            "auto": ModelAliasConfig(provider: "claude", model: "m"),
+            "none": ModelAliasConfig(provider: "claude", model: "m")
+        ])
+        #expect(ModelResolver.resolve(candidates: ["none", "auto"], config: config, availableProviders: ["claude"]) == ModelResolver.disabled)
+    }
+
+    @Test("the session's destination beats per-feature candidates; one that does not resolve sends nothing", arguments: [
+        ("premium", ResolvedModel(provider: "claude", model: "big")),
+        ("none", ModelResolver.disabled),
+        ("deleted/model", ModelResolver.disabled),
+        ("", ResolvedModel(provider: "claude", model: "small")),
+        (nil, ResolvedModel(provider: "claude", model: "small"))
+    ] as [(String?, ResolvedModel)])
+    func sessionModelPrecedence(sessionModel: String?, expected: ResolvedModel) {
+        let config = newFormatConfig(models: [
+            "auto": ModelAliasConfig(provider: "claude", model: "small"),
+            "premium": ModelAliasConfig(provider: "claude", model: "big")
+        ])
+        let resolved = ModelResolver.resolve(
+            sessionModel: sessionModel, candidates: ["auto"], config: config, availableProviders: ["claude"]
+        )
+        #expect(resolved == expected)
     }
 }

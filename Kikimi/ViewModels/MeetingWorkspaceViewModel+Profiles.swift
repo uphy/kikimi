@@ -44,7 +44,8 @@ extension MeetingWorkspaceViewModel {
             summaryTemplate: await sessionHandle.readSummaryTemplate(),
             enabledWatcherIds: enabledWatcherIds,
             presetWatcherIds: Set(watcherLibrary.listPresetIds()),
-            participantIds: participants.participantIds
+            participantIds: participants.participantIds,
+            llmModel: sessionHandle.llmModel
         )
     }
 

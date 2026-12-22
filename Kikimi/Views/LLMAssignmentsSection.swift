@@ -16,9 +16,11 @@ struct ModelAssignmentPicker: View {
     /// `llm.default` behavior is worth surfacing inline (e.g. `summary.final_model`'s "サマリと同じ
     /// モデル"). Empty for the ordinary case, which just reads "デフォルト".
     var defaultHint = ""
+    var unsetLabel = "デフォルト"
 
     private enum Tag: Hashable {
         case unset
+        case disabled
         case alias(String)
         case direct(String)
     }
@@ -28,12 +30,13 @@ struct ModelAssignmentPicker: View {
     }
 
     private var defaultLabel: String {
-        defaultHint.isEmpty ? "デフォルト" : "デフォルト（\(defaultHint)）"
+        defaultHint.isEmpty ? unsetLabel : "\(unsetLabel)（\(defaultHint)）"
     }
 
     var body: some View {
         Picker(label, selection: tagBinding) {
             Text(defaultLabel).tag(Tag.unset)
+            Text("送らない").tag(Tag.disabled)
             ForEach(aliasNames, id: \.self) { name in
                 Text(name).tag(Tag.alias(name))
             }
@@ -48,6 +51,7 @@ struct ModelAssignmentPicker: View {
             get: {
                 switch selection {
                 case .unset: return .unset
+                case .disabled: return .disabled
                 case .alias(let name): return .alias(name)
                 case .direct(let raw): return .direct(raw)
                 }
@@ -55,6 +59,7 @@ struct ModelAssignmentPicker: View {
             set: { newTag in
                 switch newTag {
                 case .unset: value = ModelAssignmentSelection.unset.rawValue
+                case .disabled: value = ModelAssignmentSelection.disabled.rawValue
                 case .alias(let name): value = ModelAssignmentSelection.alias(name).rawValue
                 case .direct: break // read-only placeholder for the already-selected raw value
                 }

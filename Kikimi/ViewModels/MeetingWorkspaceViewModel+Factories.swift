@@ -56,6 +56,7 @@ extension MeetingWorkspaceViewModel {
             ),
             config: chatConfig,
             resolvedModel: ModelResolver.resolve(
+                sessionModel: sessionHandle.llmModel,
                 candidates: [chatConfig.model],
                 config: AppConfig.shared.data.llm,
                 availableProviders: LLMClient.shared.availableProviders
@@ -106,6 +107,7 @@ extension MeetingWorkspaceViewModel {
             llm: UsageRecordingLLM(base: LLMClient.shared, sessionHandle: sessionHandle),
             config: summaryConfig,
             resolvedModel: ModelResolver.resolve(
+                sessionModel: sessionHandle.llmModel,
                 candidates: [summaryConfig.model],
                 config: llmConfig,
                 availableProviders: availableProviders
@@ -113,6 +115,7 @@ extension MeetingWorkspaceViewModel {
             // §7's row for summary finalPass: `resolve(candidates: [config.finalModel, config.model])`
             // -- a two-element candidate list, never `finalModel ?? model` collapsed first (§3.2).
             resolvedFinalModel: ModelResolver.resolve(
+                sessionModel: sessionHandle.llmModel,
                 candidates: [summaryConfig.finalModel, summaryConfig.model],
                 config: llmConfig,
                 availableProviders: availableProviders
@@ -167,6 +170,7 @@ extension MeetingWorkspaceViewModel {
             llm: UsageRecordingLLM(base: LLMClient.shared, sessionHandle: sessionHandle),
             config: refinementConfig,
             resolvedModel: ModelResolver.resolve(
+                sessionModel: sessionHandle.llmModel,
                 candidates: [refinementConfig.model],
                 config: AppConfig.shared.data.llm,
                 availableProviders: LLMClient.shared.availableProviders
@@ -226,6 +230,7 @@ extension MeetingWorkspaceViewModel {
             // `WatcherRunner.resolveModel`'s doc comment).
             resolveModel: { definitionModel in
                 ModelResolver.resolve(
+                    sessionModel: sessionHandle.llmModel,
                     candidates: [definitionModel, AppConfig.shared.data.watchers.defaultModel],
                     config: AppConfig.shared.data.llm,
                     availableProviders: LLMClient.shared.availableProviders

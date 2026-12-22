@@ -1219,6 +1219,7 @@ defaults:
   summary_template_file: ~/.config/kikimi/templates/summary.md
 
 # LLM プロバイダ選択（claude CLI サブスク方式 / OpenAI 互換 HTTP 方式）。詳細は docs/design/14-llm-provider.md
+# 会議ごとの送り先と「送らない」（none）は docs/design/56-llm-send-policy.md
 llm:
   provider: claude-cli          # claude-cli | openai。既定 claude-cli（後方互換）
   claude:
