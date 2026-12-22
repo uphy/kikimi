@@ -14,24 +14,39 @@ struct LLMModelPricing: Codable, Equatable, Sendable {
     /// Prompt-cache write price. Defaults to `inputUSDPerMTok * 1.25` when omitted (design section 4:
     /// Anthropic's 5-minute-TTL cache-write premium).
     var cacheWriteUSDPerMTok: Double
+    /// Higher rates for a request whose prompt is over a token threshold (Claude Haiku 5.5 bills a
+    /// prompt over 100K tokens at 5×). `nil` for every model priced the same across its context
+    /// window. `config.yaml` key: `long_context`.
+    var longContext: LLMLongContextPricing?
 
     enum CodingKeys: String, CodingKey {
         case inputUSDPerMTok = "input"
         case outputUSDPerMTok = "output"
         case cacheReadUSDPerMTok = "cache_read"
         case cacheWriteUSDPerMTok = "cache_write"
+        case longContext = "long_context"
     }
 
     init(
         inputUSDPerMTok: Double,
         outputUSDPerMTok: Double,
         cacheReadUSDPerMTok: Double? = nil,
-        cacheWriteUSDPerMTok: Double? = nil
+        cacheWriteUSDPerMTok: Double? = nil,
+        longContext: LLMLongContextPricing? = nil
     ) {
         self.inputUSDPerMTok = inputUSDPerMTok
         self.outputUSDPerMTok = outputUSDPerMTok
         self.cacheReadUSDPerMTok = cacheReadUSDPerMTok ?? inputUSDPerMTok * 0.1
         self.cacheWriteUSDPerMTok = cacheWriteUSDPerMTok ?? inputUSDPerMTok * 1.25
+        self.longContext = longContext
+    }
+
+    /// The rates one request pays. A request whose prompt -- input + cache read + cache write
+    /// tokens, as Anthropic counts it -- is over `longContext.aboveTokens` pays the long-context
+    /// rates for every token of that request; any other request pays the base rates.
+    func rates(promptTokens: Int) -> LLMModelPricing {
+        guard let longContext, promptTokens > longContext.aboveTokens else { return self }
+        return longContext.rates
     }
 
     /// Custom decoder so `cache_read`/`cache_write` can be omitted from a hand-written
@@ -45,7 +60,71 @@ struct LLMModelPricing: Codable, Equatable, Sendable {
         let output = try container.decode(Double.self, forKey: .outputUSDPerMTok)
         let cacheRead = try container.decodeIfPresent(Double.self, forKey: .cacheReadUSDPerMTok)
         let cacheWrite = try container.decodeIfPresent(Double.self, forKey: .cacheWriteUSDPerMTok)
-        self.init(inputUSDPerMTok: input, outputUSDPerMTok: output, cacheReadUSDPerMTok: cacheRead, cacheWriteUSDPerMTok: cacheWrite)
+        let longContext = try container.decodeIfPresent(LLMLongContextPricing.self, forKey: .longContext)
+        self.init(
+            inputUSDPerMTok: input,
+            outputUSDPerMTok: output,
+            cacheReadUSDPerMTok: cacheRead,
+            cacheWriteUSDPerMTok: cacheWrite,
+            longContext: longContext
+        )
+    }
+}
+
+// MARK: - LLMLongContextPricing
+
+/// The second price tier of a model priced by prompt length. Kept flat (not a nested
+/// `LLMModelPricing`) because a struct can't contain an optional of itself; `rates` rebuilds the
+/// `LLMModelPricing` the cost formula takes. `cache_read`/`cache_write` default the same way as the
+/// base tier.
+struct LLMLongContextPricing: Codable, Equatable, Sendable {
+    /// A prompt over this many tokens pays these rates (Claude Haiku 5.5: 100_000).
+    var aboveTokens: Int
+    var inputUSDPerMTok: Double
+    var outputUSDPerMTok: Double
+    var cacheReadUSDPerMTok: Double
+    var cacheWriteUSDPerMTok: Double
+
+    enum CodingKeys: String, CodingKey {
+        case aboveTokens = "above_tokens"
+        case inputUSDPerMTok = "input"
+        case outputUSDPerMTok = "output"
+        case cacheReadUSDPerMTok = "cache_read"
+        case cacheWriteUSDPerMTok = "cache_write"
+    }
+
+    init(
+        aboveTokens: Int,
+        inputUSDPerMTok: Double,
+        outputUSDPerMTok: Double,
+        cacheReadUSDPerMTok: Double? = nil,
+        cacheWriteUSDPerMTok: Double? = nil
+    ) {
+        self.aboveTokens = aboveTokens
+        self.inputUSDPerMTok = inputUSDPerMTok
+        self.outputUSDPerMTok = outputUSDPerMTok
+        self.cacheReadUSDPerMTok = cacheReadUSDPerMTok ?? inputUSDPerMTok * 0.1
+        self.cacheWriteUSDPerMTok = cacheWriteUSDPerMTok ?? inputUSDPerMTok * 1.25
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            aboveTokens: try container.decode(Int.self, forKey: .aboveTokens),
+            inputUSDPerMTok: try container.decode(Double.self, forKey: .inputUSDPerMTok),
+            outputUSDPerMTok: try container.decode(Double.self, forKey: .outputUSDPerMTok),
+            cacheReadUSDPerMTok: try container.decodeIfPresent(Double.self, forKey: .cacheReadUSDPerMTok),
+            cacheWriteUSDPerMTok: try container.decodeIfPresent(Double.self, forKey: .cacheWriteUSDPerMTok)
+        )
+    }
+
+    var rates: LLMModelPricing {
+        LLMModelPricing(
+            inputUSDPerMTok: inputUSDPerMTok,
+            outputUSDPerMTok: outputUSDPerMTok,
+            cacheReadUSDPerMTok: cacheReadUSDPerMTok,
+            cacheWriteUSDPerMTok: cacheWriteUSDPerMTok
+        )
     }
 }
 
@@ -60,8 +139,12 @@ struct LLMModelPricing: Codable, Equatable, Sendable {
 enum LLMPricing {
     /// In-code price table (design section 4), USD per 1M tokens, keyed by model id prefix.
     ///
-    /// Anthropic models rely on `LLMModelPricing`'s `cache_read`/`cache_write` defaults
-    /// (input × 0.1 / input × 1.25) rather than spelling them out here.
+    /// Anthropic prices verified 2026-12-22 against https://platform.claude.com/docs/en/about-claude/pricing.
+    /// Cache writes are the 5-minute-TTL rate (input × 1.25) on every model, so they rely on the
+    /// `LLMModelPricing` default. Cache reads are input × 0.1 only on the older models; Opus 5.6/5.5
+    /// and Sonnet 5.6/5.5 read at × 0.05, and Fable 5.2/5.1 at × 0.025, so those rows spell
+    /// `cache_read` out. Every point release gets its own row: prefix match would otherwise price
+    /// `claude-opus-5-6` as `claude-opus-5` and `claude-fable-5-2` as `claude-fable-5`.
     ///
     /// OpenAI/Azure models spell out `cache_read` with the provider's published cached-input price
     /// and set `cache_write` equal to `input`: unlike Anthropic, OpenAI/Azure charge no
@@ -80,16 +163,27 @@ enum LLMPricing {
         // Anthropic (kikimi.md 12 章)
         "claude-haiku-4-5": LLMModelPricing(inputUSDPerMTok: 1.00, outputUSDPerMTok: 5.00),
         "claude-sonnet-4-5": LLMModelPricing(inputUSDPerMTok: 3.00, outputUSDPerMTok: 15.00),
+        // Haiku 5.5 is priced by prompt length: over 100K prompt tokens every rate is 5×.
+        "claude-haiku-5-5": LLMModelPricing(
+            inputUSDPerMTok: 0.10,
+            outputUSDPerMTok: 0.50,
+            cacheReadUSDPerMTok: 0.01,
+            longContext: LLMLongContextPricing(aboveTokens: 100_000, inputUSDPerMTok: 0.50, outputUSDPerMTok: 2.50, cacheReadUSDPerMTok: 0.05)
+        ),
         "claude-sonnet-4-6": LLMModelPricing(inputUSDPerMTok: 3.00, outputUSDPerMTok: 15.00),
-        // Introductory pricing, in effect through 2026-08-31. From 2026-09-01 Sonnet 5 reverts to the
-        // 3.00 / 15.00 of Sonnet 4.5/4.6 -- update this entry (or add a `llm.pricing` override) then.
         "claude-sonnet-5": LLMModelPricing(inputUSDPerMTok: 2.00, outputUSDPerMTok: 10.00),
+        "claude-sonnet-5-5": LLMModelPricing(inputUSDPerMTok: 2.00, outputUSDPerMTok: 10.00, cacheReadUSDPerMTok: 0.10),
+        "claude-sonnet-5-6": LLMModelPricing(inputUSDPerMTok: 2.00, outputUSDPerMTok: 10.00, cacheReadUSDPerMTok: 0.10),
         "claude-opus-4-5": LLMModelPricing(inputUSDPerMTok: 5.00, outputUSDPerMTok: 25.00),
         "claude-opus-4-6": LLMModelPricing(inputUSDPerMTok: 5.00, outputUSDPerMTok: 25.00),
         "claude-opus-4-7": LLMModelPricing(inputUSDPerMTok: 5.00, outputUSDPerMTok: 25.00),
         "claude-opus-4-8": LLMModelPricing(inputUSDPerMTok: 5.00, outputUSDPerMTok: 25.00),
         "claude-opus-5": LLMModelPricing(inputUSDPerMTok: 5.00, outputUSDPerMTok: 25.00),
+        "claude-opus-5-5": LLMModelPricing(inputUSDPerMTok: 4.00, outputUSDPerMTok: 20.00, cacheReadUSDPerMTok: 0.20),
+        "claude-opus-5-6": LLMModelPricing(inputUSDPerMTok: 4.00, outputUSDPerMTok: 20.00, cacheReadUSDPerMTok: 0.20),
         "claude-fable-5": LLMModelPricing(inputUSDPerMTok: 10.00, outputUSDPerMTok: 50.00),
+        "claude-fable-5-1": LLMModelPricing(inputUSDPerMTok: 10.00, outputUSDPerMTok: 50.00, cacheReadUSDPerMTok: 0.25),
+        "claude-fable-5-2": LLMModelPricing(inputUSDPerMTok: 8.00, outputUSDPerMTok: 40.00, cacheReadUSDPerMTok: 0.20),
 
         // OpenAI / Azure OpenAI (verified 2026-07/2026-08; cache_write == input, no cache-creation premium)
         "gpt-4.1-mini": LLMModelPricing(inputUSDPerMTok: 0.40, outputUSDPerMTok: 1.60, cacheReadUSDPerMTok: 0.10, cacheWriteUSDPerMTok: 0.40),
@@ -139,7 +233,8 @@ enum LLMPricing {
         cacheReadInputTokens: Int,
         cacheCreationInputTokens: Int
     ) -> Double? {
-        guard let pricing = resolve(model: model, configPricing: configPricing) else { return nil }
+        guard let resolved = resolve(model: model, configPricing: configPricing) else { return nil }
+        let pricing = resolved.rates(promptTokens: inputTokens + cacheReadInputTokens + cacheCreationInputTokens)
         let total =
             Double(inputTokens) * pricing.inputUSDPerMTok
             + Double(outputTokens) * pricing.outputUSDPerMTok

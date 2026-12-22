@@ -133,6 +133,7 @@ struct LLMPricingTests {
         // "価格表に無いモデル" case would drop them from the cost totals entirely).
         let ids = [
             "claude-opus-5", "claude-fable-5", "claude-sonnet-5", "claude-opus-4-8",
+            "claude-opus-5-6", "claude-fable-5-2", "claude-sonnet-5-6", "claude-haiku-5-5",
             "claude-haiku-4-5-20251001", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra",
             "kimi-k2.5", "kimi-k2.6-preview"
         ]
@@ -149,10 +150,98 @@ struct LLMPricingTests {
         #expect(opus5.cacheReadUSDPerMTok == 0.50)
         #expect(opus5.cacheWriteUSDPerMTok == 6.25)
 
-        // Introductory pricing through 2026-08-31; see the built-in table's comment.
+        // The launch price of 2.00 / 10.00 became the standard price; no revert to 3.00 / 15.00.
         let sonnet5 = try #require(LLMPricing.resolve(model: "claude-sonnet-5", configPricing: [:]))
         #expect(sonnet5.inputUSDPerMTok == 2.00)
         #expect(sonnet5.outputUSDPerMTok == 10.00)
+        #expect(sonnet5.cacheReadUSDPerMTok == 0.20)
+    }
+
+    /// Published rates on https://platform.claude.com/docs/en/about-claude/pricing (2026-12-22):
+    /// input / output / cache read / 5-minute cache write, USD per 1M tokens.
+    @Test(
+        "each current Anthropic model resolves to its own published rates, not an older prefix's",
+        arguments: [
+            ("claude-opus-5-6", 4.00, 20.00, 0.20, 5.00),
+            ("claude-opus-5-5", 4.00, 20.00, 0.20, 5.00),
+            ("claude-opus-5", 5.00, 25.00, 0.50, 6.25),
+            ("claude-fable-5-2", 8.00, 40.00, 0.20, 10.00),
+            ("claude-fable-5-1", 10.00, 50.00, 0.25, 12.50),
+            ("claude-fable-5", 10.00, 50.00, 1.00, 12.50),
+            ("claude-sonnet-5-6", 2.00, 10.00, 0.10, 2.50),
+            ("claude-sonnet-5-5", 2.00, 10.00, 0.10, 2.50),
+            ("claude-sonnet-5", 2.00, 10.00, 0.20, 2.50),
+            ("claude-haiku-5-5", 0.10, 0.50, 0.01, 0.125),
+            ("claude-haiku-4-5-20251001", 1.00, 5.00, 0.10, 1.25)
+        ]
+    )
+    func resolvePublishedAnthropicRates(model: String, input: Double, output: Double, cacheRead: Double, cacheWrite: Double) throws {
+        let pricing = try #require(LLMPricing.resolve(model: model, configPricing: [:]), "\(model) has no built-in price")
+        #expect(abs(pricing.inputUSDPerMTok - input) < 1e-9)
+        #expect(abs(pricing.outputUSDPerMTok - output) < 1e-9)
+        #expect(abs(pricing.cacheReadUSDPerMTok - cacheRead) < 1e-9)
+        #expect(abs(pricing.cacheWriteUSDPerMTok - cacheWrite) < 1e-9)
+    }
+
+    @Test("a point release resolves to its own row, not the shorter prefix of its family")
+    func resolvePointReleaseOverFamilyPrefix() {
+        let pairs = [
+            ("claude-opus-5-6", "claude-opus-5"), ("claude-opus-5-5", "claude-opus-5"),
+            ("claude-fable-5-2", "claude-fable-5"), ("claude-fable-5-1", "claude-fable-5"),
+            ("claude-sonnet-5-6", "claude-sonnet-5"), ("claude-sonnet-5-5", "claude-sonnet-5")
+        ]
+        for (model, family) in pairs {
+            let resolved = LLMPricing.resolve(model: model, configPricing: [:])
+            #expect(resolved == LLMPricing.builtIn[model], "\(model) did not resolve to its own row")
+            #expect(resolved != LLMPricing.builtIn[family], "\(model) resolved to \(family)'s price")
+        }
+    }
+
+    // MARK: - Long-context pricing (Claude Haiku 5.5)
+
+    @Test("claude-haiku-5-5 bills a prompt of 100K tokens or fewer at the base rates")
+    func haiku55AtThresholdUsesBaseRates() throws {
+        // 60K input + 30K cache read + 10K cache write = exactly 100K prompt tokens.
+        let cost = try #require(LLMPricing.estimatedCostUSD(
+            model: "claude-haiku-5-5",
+            configPricing: [:],
+            inputTokens: 60_000,
+            outputTokens: 1_000_000,
+            cacheReadInputTokens: 30_000,
+            cacheCreationInputTokens: 10_000
+        ))
+        // 0.06×0.10 + 1×0.50 + 0.03×0.01 + 0.01×0.125
+        #expect(abs(cost - (0.006 + 0.50 + 0.0003 + 0.00125)) < 1e-12)
+    }
+
+    @Test("claude-haiku-5-5 bills every token at the long-context rates once cache tokens push the prompt over 100K")
+    func haiku55OverThresholdUsesLongContextRates() throws {
+        // 60K input + 30K cache read + 10_001 cache write = one token over 100K.
+        let cost = try #require(LLMPricing.estimatedCostUSD(
+            model: "claude-haiku-5-5",
+            configPricing: [:],
+            inputTokens: 60_000,
+            outputTokens: 1_000_000,
+            cacheReadInputTokens: 30_000,
+            cacheCreationInputTokens: 10_001
+        ))
+        // 0.06×0.50 + 1×2.50 + 0.03×0.05 + 0.010001×0.625
+        #expect(abs(cost - (0.03 + 2.50 + 0.0015 + 0.010001 * 0.625)) < 1e-12)
+    }
+
+    @Test("long-context rates decode from a config entry, with cache rates defaulting from input")
+    func decodingLongContextEntry() throws {
+        let json = """
+        {"input": 0.1, "output": 0.5, "long_context": {"above_tokens": 100000, "input": 0.5, "output": 2.5}}
+        """
+        let pricing = try JSONDecoder().decode(LLMModelPricing.self, from: Data(json.utf8))
+        let longContext = try #require(pricing.longContext)
+        #expect(longContext.aboveTokens == 100_000)
+        #expect(longContext.outputUSDPerMTok == 2.5)
+        #expect(abs(longContext.cacheReadUSDPerMTok - 0.05) < 1e-12)
+        #expect(abs(longContext.cacheWriteUSDPerMTok - 0.625) < 1e-12)
+        #expect(pricing.rates(promptTokens: 100_000) == pricing)
+        #expect(pricing.rates(promptTokens: 100_001) == longContext.rates)
     }
 
     @Test("kimi-k2.6 prices the -preview id by prefix and is distinct from kimi-k2.5")

@@ -101,11 +101,17 @@ cost = (input × in + output × out + cache_read × cr + cache_creation × cw) /
 ```
 
 - **内蔵価格表**（USD / 1M tokens、モデル id の前方一致・最長一致）
-  - Anthropic 系は cache read = 0.1×input、cache write = 1.25×input（5 分 TTL）
-    - `claude-haiku-4-5`: 1.00 / 5.00、`claude-sonnet-4-5` / `-4-6`: 3.00 / 15.00、
-      `claude-opus-4-5`〜`-4-8` / `claude-opus-5`: 5.00 / 25.00、`claude-fable-5`: 10.00 / 50.00
-    - `claude-sonnet-5`: 2.00 / 10.00。**2026-08-31 までの導入価格**で、2026-09-01 から 3.00 / 15.00 に戻る。
-      その時点で内蔵表を更新する（暫定的には `llm.pricing` で上書きできる）
+  - Anthropic 系は 2026-12-22 に公式の料金のページ（https://platform.claude.com/docs/en/about-claude/pricing）で確認。
+    cache write = 1.25×input（5 分 TTL）。cache read は旧モデルが 0.1×input、新しいモデルは行ごとに値を書く。
+    前方一致なので、点リリースごとに行を置かないと `claude-opus-5-6` が `claude-opus-5` の単価になる。input / cache read / output:
+    - `claude-haiku-4-5`: 1.00 / 0.10 / 5.00、`claude-sonnet-4-5` / `-4-6`: 3.00 / 0.30 / 15.00
+    - `claude-opus-4-5`〜`-4-8` / `claude-opus-5`: 5.00 / 0.50 / 25.00、`claude-fable-5`: 10.00 / 1.00 / 50.00
+    - `claude-sonnet-5`: 2.00 / 0.20 / 10.00（導入価格がそのまま標準の価格になった）
+    - `claude-opus-5-5` / `-5-6`: 4.00 / 0.20 / 20.00、`claude-sonnet-5-5` / `-5-6`: 2.00 / 0.10 / 10.00
+    - `claude-fable-5-1`: 10.00 / 0.25 / 50.00、`claude-fable-5-2`: 8.00 / 0.20 / 40.00
+    - `claude-haiku-5-5`: 0.10 / 0.01 / 0.50。prompt が 100K token を超えるリクエストは全部の単価が 5 倍の
+      0.50 / 0.05 / 2.50。prompt の長さは input + cache read + cache write で数える。この2段目の単価は
+      `LLMModelPricing.longContext`（config では `long_context`）に持つ
   - OpenAI / Azure OpenAI 系は cache read = 公表の cached-input 価格、**cache write = input（キャッシュ生成の割増なし）**。
     2026-07（`gpt-5.6` 系は 2026-08）に OpenAI 公式で確認（Azure Global Standard は同一トークン単価）。input / cached / output:
     - `gpt-4.1`: 2.00 / 0.50 / 8.00、`gpt-4.1-mini`: 0.40 / 0.10 / 1.60、`gpt-4.1-nano`: 0.10 / 0.025 / 0.40
@@ -129,6 +135,15 @@ llm:
       output: 10.0       # 必須
       cache_read: 1.25   # 省略時 input × 0.1
       cache_write: 2.5   # 省略時 input × 1.25
+    claude-haiku-5-5:
+      input: 0.10
+      output: 0.50
+      cache_read: 0.01
+      long_context:      # 省略可。prompt が above_tokens を超えるリクエストの単価
+        above_tokens: 100000
+        input: 0.50
+        output: 2.50
+        cache_read: 0.05 # 省略時 input × 0.1、cache_write も同様に input × 1.25
 ```
 
 - 価格表に無いモデルで `reported_cost_usd` も無い行はコスト不明として集計から除外し、
