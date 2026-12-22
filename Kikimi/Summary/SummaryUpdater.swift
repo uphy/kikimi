@@ -82,6 +82,13 @@ actor SummaryUpdater {
     /// start for its `session-start` reload prompts -- there is no such snapshotting here. Defaults
     /// to `PromptStore.shared`, mirroring `voiceprintStore`'s own default-to-`.shared` shape above.
     let promptBodyProvider: @Sendable (PromptID) -> String
+    /// `enabled` gates speaker attribution, `selfName` is how the recorder is named as an assignee
+    /// (`docs/design/55-summary-speaker-names.md` §3). A value snapshot, like `config`.
+    let diarization: DiarizationConfig
+    /// Renders the glossary block appended to the summary prompts. Defaults to none rather than a live
+    /// `AppConfig.shared` read, for the data-race reason `RefinementQueue.glossaryProvider` documents;
+    /// `defaultSummaryUpdaterFactory` passes a snapshot taken on the main actor.
+    let glossaryBlock: @Sendable () -> String?
 
     // MARK: Trigger bookkeeping (§4.2)
 
@@ -137,7 +144,9 @@ actor SummaryUpdater {
         resolvedFinalModel: ResolvedModel? = nil,
         now: @escaping @Sendable () -> Date = Date.init,
         voiceprintStore: VoiceprintStore = .shared,
-        promptBodyProvider: @escaping @Sendable (PromptID) -> String = { PromptStore.shared.policyBody(for: .builtin($0)) }
+        promptBodyProvider: @escaping @Sendable (PromptID) -> String = { PromptStore.shared.policyBody(for: .builtin($0)) },
+        diarization: DiarizationConfig = .default,
+        glossaryBlock: @escaping @Sendable () -> String? = { nil }
     ) {
         self.sessionHandle = sessionHandle
         self.llm = llm
@@ -148,6 +157,8 @@ actor SummaryUpdater {
         self.now = now
         self.voiceprintStore = voiceprintStore
         self.promptBodyProvider = promptBodyProvider
+        self.diarization = diarization
+        self.glossaryBlock = glossaryBlock
         self.lastUpdateAt = now()
         (eventsStream, eventsContinuation) = AsyncStream.makeStream()
     }
@@ -378,6 +389,7 @@ actor SummaryUpdater {
     func readSanitizedSummaryState() async throws -> SummaryState {
         var state = (try await sessionHandle.readJSON(.summaryState, as: SummaryState.self)) ?? .empty
         sanitizeState(&state)
+        resolveSpeakerPlaceholders(in: &state, labels: await loadSpeakerLabels())
         return state
     }
 
@@ -421,7 +433,7 @@ actor SummaryUpdater {
         do {
             let result: LLMResult<SummaryPatch> = try await llm.complete(
                 LLMRequest(
-                    system: SummaryPromptBuilder.systemPrompt(policyBody: promptBodyProvider(.summary)),
+                    system: incrementalSystemPrompt(),
                     user: userPrompt,
                     schema: SummaryJSONSchema.patchSchemaJSON,
                     resolved: resolvedModel,
@@ -483,23 +495,7 @@ actor SummaryUpdater {
     /// 8.5 章), merged and sorted `startMs` ascending, then filtered to the "未反映分" using the
     /// current `summary.state.json`'s cursor with strict `>` (§4.2).
     private func loadPendingInput() async throws -> (segments: [SummarySegmentInput], cursor: Int?, state: SummaryState) {
-        let transcriptSegments = try await sessionHandle.readTranscriptSegments()
-        let refinedSegments = try await sessionHandle.readRefinedSegments()
-        // Defense-in-depth (§3.2 "防御の二重化") + §15.2.5's sourceSegIds expansion: last-wins on a
-        // duplicate id, and a merged unit's non-leading raw ids resolve to the same unit here too.
-        let refinedById = refinedSegments.indexedBySourceSegId()
-
-        let merged: [SummarySegmentInput] = transcriptSegments.compactMap { transcript in
-            if let refined = refinedById[transcript.id], let refinedText = refined.refinedText {
-                // Empty refined text means refinement dropped the segment as meaningless
-                // (filler-only, kikimi.md 7 章の整形ルール) -- exclude it from summary input
-                // instead of falling back to raw.
-                guard !refinedText.isEmpty else { return nil }
-                return SummarySegmentInput(id: transcript.id, startMs: transcript.startMs, speaker: transcript.speaker, text: refinedText)
-            }
-            return SummarySegmentInput(id: transcript.id, startMs: transcript.startMs, speaker: transcript.speaker, text: transcript.text)
-        }.sorted { $0.startMs < $1.startMs }
-
+        let merged = try await loadAllSegmentsSorted()
         let priorState = try await readSanitizedSummaryState()
         let cursor = priorState.lastSummarizedStartMs
         let pending = merged.filter { cursor == nil || $0.startMs > cursor! }
@@ -538,10 +534,10 @@ actor SummaryUpdater {
         return changed
     }
 
-    // `performFinalTitleProposal()` lives in `+FinalTitle.swift`; `performRegeneration()`/
-    // `loadAllSegmentsSorted()` (§6) live in `+Regeneration.swift`; `mergeParticipants(_:)`/
+    // `performFinalTitleProposal()` lives in `+FinalTitle.swift`; `performRegeneration()`
+    // (§6) lives in `+Regeneration.swift`; `loadAllSegmentsSorted()` lives in `+SpeakerNames.swift`; `mergeParticipants(_:)`/
     // `performParticipantsMerge(_:)` (§6.2 "R2 module 4") live in `+ParticipantsMerge.swift`;
     // `runFinalPass(modelOverride:)`/`performFinalPass(modelOverride:)`
-    // (summary-quality-topics-and-final-pass.md §7) live in `+FinalPass.swift` -- all four split
+    // (summary-quality-topics-and-final-pass.md §7) live in `+FinalPass.swift` -- all split
     // out for `file_length`.
 }

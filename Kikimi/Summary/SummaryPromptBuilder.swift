@@ -17,6 +17,10 @@ struct SummarySegmentInput: Sendable, Equatable {
     /// Already resolved to `refinedText` when available, `rawText`/`text` otherwise (kikimi.md 8.5
     /// "整形失敗は raw_text にフォールバック").
     var text: String
+    /// Who diarization attributes a `system` segment to, as the transcript shows it: a display name,
+    /// "A + B", or "Speaker N" (`docs/design/55-summary-speaker-names.md` §3). `nil` -- always for `mic`,
+    /// and for unattributable `system` audio -- renders the bare channel label instead.
+    var speakerName: String?
 }
 
 // MARK: - SummaryPromptBuilder
@@ -45,12 +49,38 @@ enum SummaryPromptBuilder {
     - 何も変更がなければ全フィールド null で良い
     """
 
+    /// How to read the speaker tag on each transcript line and how to write people's names, shared by the
+    /// incremental and final prompts (`docs/design/55-summary-speaker-names.md` §4). Contract layer, not
+    /// policy: it describes the line format this file emits, so it must hold under a prompt override too.
+    static func nameContract(selfName: String) -> String {
+        """
+        - 書き起こしの各行の括弧は話者を示す。(名前) は認識済みの話者、(名前 + 名前) は同時発話、(Speaker 2) のような番号は名前が未確定の話者、(system) は話者不明の相手側の音声、(mic) は録音者本人のマイク
+        - (mic) はスピーカーの音を拾い、ほかの話者の発言を重複して書き起こすことがある。近い行に似た内容の別の話者の行があれば、その話者の発言として扱い、録音者の発言にしない
+        - 人名は、行頭の話者名・【参加者】・Glossary にある表記で書く。本文中の呼び名がこれと違っていても（誤変換を含む）、呼ばれた直後に応答しているなど会話の流れから誰のことか分かるなら、その表記に直す
+        - 自分の作業を話している発言や引き受けた発言の担当は、その行の話者名にする。録音者本人が担当なら「\(selfName)」と書く
+        - 上の表記のどれにも当たらない人名は、書き起こしにある表記のまま書く。似た名前に寄せたり、推測で名前を作ったりしない。書き起こしの中で表記が食い違い、どれが正しいか決められない名前は書かず、担当なら空文字にする
+        - 名前が未確定の話者は「Speaker 2」のように番号のまま書く（名前が決まるとアプリが置き換える）。participants_add には入れない
+        - 現在の state にある人名がこの規則に合わないときは、更新するついでに直す
+        """
+    }
+
+    /// Joins a system prompt's name rules and the user's glossary, in the order both summary prompts
+    /// append them. The glossary block is `GlossaryRenderer.render(...)`'s output, the same one refinement
+    /// injects; summaries need it too because a segment whose refinement failed arrives as raw text.
+    static func nameSections(selfName: String, glossaryBlock: String?) -> String {
+        "\n\n【人名の扱い】\n" + nameContract(selfName: selfName) + (glossaryBlock.map { "\n\n\($0)" } ?? "")
+    }
+
     /// Combines the policy layer -- role declaration + editing policy (title proposal / overview
     /// rewrite guidance), sourced from `PromptStore.policyBody(for: .builtin(.summary))` /
     /// `PromptSpec.defaultBody` when there is no override file -- with the fixed `patchContract`
     /// above to produce the final system prompt (42-prompt-overrides.md §4.2).
-    static func systemPrompt(policyBody: String) -> String {
-        policyBody + "\n\n【patch 契約】\n" + patchContract
+    static func systemPrompt(
+        policyBody: String,
+        selfName: String = DiarizationConfig.default.selfName,
+        glossaryBlock: String? = nil
+    ) -> String {
+        policyBody + "\n\n【patch 契約】\n" + patchContract + nameSections(selfName: selfName, glossaryBlock: glossaryBlock)
     }
 
     /// Builds the per-call user prompt (04-summary-updater.md §4.4's "現在の state（JSON）＋直近の
@@ -149,11 +179,15 @@ enum SummaryPromptBuilder {
     /// `WatcherPromptBuilder` (`docs/design/05-watcher-runner.md` §6) so both prompt builders format a
     /// transcript line identically instead of maintaining two copies of the same one-line format.
     static func formatLine(id: String, speaker: AudioSourceKind, text: String) -> String {
-        "\(id) (\(speaker.rawValue)): \(text)"
+        formatLine(id: id, speakerLabel: speaker.rawValue, text: text)
+    }
+
+    private static func formatLine(id: String, speakerLabel: String, text: String) -> String {
+        "\(id) (\(speakerLabel)): \(text)"
     }
 
     private static func formatSegmentLine(_ segment: SummarySegmentInput) -> String {
-        formatLine(id: segment.id, speaker: segment.speaker, text: segment.text)
+        formatLine(id: segment.id, speakerLabel: segment.speakerName ?? segment.speaker.rawValue, text: segment.text)
     }
 
     /// Formats `segments` as `seg_XXXXX (mic): text` lines joined by newlines (`startMs` ascending,

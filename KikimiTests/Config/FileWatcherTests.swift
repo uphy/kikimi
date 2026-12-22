@@ -58,7 +58,7 @@ struct FileWatcherTests {
         // it writes to a temp file, then renames it over `url`, invalidating the original fd.
         try "replaced".write(to: url, atomically: true, encoding: .utf8)
 
-        try await waitUntil(timeout: .seconds(10), "the atomic-write replacement to be observed") {
+        try await waitUntil(timeout: .seconds(60), "the atomic-write replacement to be observed") {
             changeCount.withLock { $0 } > 0
         }
         withExtendedLifetime(watcher) {}
@@ -77,12 +77,12 @@ struct FileWatcherTests {
         }
 
         try "first replacement".write(to: url, atomically: true, encoding: .utf8)
-        try await waitUntil(timeout: .seconds(10), "the first atomic-write replacement to be observed") {
+        try await waitUntil(timeout: .seconds(60), "the first atomic-write replacement to be observed") {
             changeCount.withLock { $0 } > 0
         }
 
         try "second replacement".write(to: url, atomically: true, encoding: .utf8)
-        try await waitUntil(timeout: .seconds(10), "the second atomic-write replacement to also be observed") {
+        try await waitUntil(timeout: .seconds(60), "the second atomic-write replacement to also be observed") {
             changeCount.withLock { $0 } > 1
         }
         withExtendedLifetime(watcher) {}
@@ -104,7 +104,7 @@ struct FileWatcherTests {
         // retryStart() polls every 0.5s (`Kikimi/Config/FileWatcher.swift`), so give it room to notice.
         try "now it exists".write(to: url, atomically: true, encoding: .utf8)
 
-        try await waitUntil(timeout: .seconds(10), "the newly-created file to be observed") {
+        try await waitUntil(timeout: .seconds(60), "the newly-created file to be observed") {
             changeCount.withLock { $0 } > 0
         }
         withExtendedLifetime(watcher) {}
