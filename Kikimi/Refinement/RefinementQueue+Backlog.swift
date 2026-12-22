@@ -30,6 +30,7 @@ extension RefinementQueue {
             restoreBatchSequence(from: refinedSegments)
             seedContextHistory(transcriptSegments: transcriptSegments, refinedById: refinedById)
             enqueueBacklog(transcriptSegments: transcriptSegments, refinedById: refinedById)
+            await dropLeaks(among: pending, system: transcriptSegments)
         } catch {
             logger.error("Failed to read transcript/refined segments for the refinement backlog scan: \(String(describing: error), privacy: .public)")
         }
