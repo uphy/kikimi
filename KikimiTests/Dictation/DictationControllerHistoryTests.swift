@@ -177,7 +177,8 @@ struct DictationControllerHistoryTests {
         refine: Bool = false,
         historyEnabled: Bool = true,
         maxEntries: Int = 100,
-        stripFillers: Bool = true
+        stripFillers: Bool = true,
+        heardWordsFile: String = ""
     ) -> DictationConfig {
         DictationConfig(
             enabled: true,
@@ -185,6 +186,7 @@ struct DictationControllerHistoryTests {
             micDeviceUID: "",
             language: "",
             stripFillers: stripFillers,
+            heardWordsFile: heardWordsFile,
             refine: refine,
             model: "claude-haiku-4-5-20251001",
             refineTimeoutMs: 3_000,
@@ -471,6 +473,40 @@ struct DictationControllerHistoryTests {
         #expect(call.entry.rawText == "なので、えっと分けるのはどうでしょうか")
         #expect(call.entry.finalText == (stripFillers ? "なので、分けるのはどうでしょうか" : "なので、えっと分けるのはどうでしょうか"))
         #expect(call.entry.refineOutcome == .disabled)
+    }
+
+    // MARK: - Misheard words (design 56)
+
+    @Test("misheard words are replaced in final_text while raw_text stays as spoken")
+    func heardWordsAffectFinalTextOnly() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("heard-\(UUID().uuidString).tsv")
+        try "オニガシマ\tOnigashima\n".write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let store = FakeControllerHistoryStore()
+        let controller = makeController(config: makeConfig(refine: false, heardWordsFile: file.path), historyStore: store)
+        let backend = FakeControllerSttBackend()
+        await backend.setFinishText("えっと、オニガシマに行く")
+        let handle = DictationHistoryStore.EntryHandle(
+            id: "entry-heard",
+            directoryURL: URL(fileURLWithPath: "/dev/null/entry-heard", isDirectory: true),
+            audioFileURL: URL(fileURLWithPath: "/dev/null/entry-heard/audio.wav")
+        )
+        controller.simulateCapturing(
+            transcriber: DictationTranscriber(backend: backend),
+            capturedTarget: mismatchedCapturedTarget(),
+            historyEntryHandle: handle,
+            historyEntryRecordedAt: Date(timeIntervalSince1970: 6_000)
+        )
+
+        controller.handleHotkeyUp()
+
+        try await waitUntil {
+            let calls = await store.finalizeCalls
+            return !calls.isEmpty
+        }
+        let call = try #require(await store.finalizeCalls.first)
+        #expect(call.entry.rawText == "えっと、オニガシマに行く")
+        #expect(call.entry.finalText == "Onigashimaに行く")
     }
 
     // MARK: - Trailing capture grace period (word-drop fix 1)
