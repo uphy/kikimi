@@ -250,7 +250,9 @@ extension DictationController {
             // design 49 FS1: drop unambiguous fillers before anything downstream sees the text --
             // the HUD, the LLM refinement and the insertion all work from the stripped text, while
             // `selection.rawText` (and so `entry.json`'s `raw_text`) stays as spoken.
-            let trimmedRaw = config.stripFillers ? DictationFillerStripper.strip(selection.rawText) : selection.rawText
+            let withoutFillers = config.stripFillers ? DictationFillerStripper.strip(selection.rawText) : selection.rawText
+            // design 56 HW2: then the words the STT is known to mishear, on the same terms.
+            let trimmedRaw = DictationHeardWords.load(path: config.heardWordsFile)?.apply(to: withoutFillers) ?? withoutFillers
             // design 32 HR2: let the user read the confirmed (batch-preferred) raw while the
             // refinement runs. A display no-op when refine is off (the HUD is already hidden).
             self.liveHUDPanel?.updateText(trimmedRaw)

@@ -27,6 +27,14 @@ struct DictationConfigTests {
         #expect(dictation.history.maxEntries == 100)
     }
 
+    // MARK: - heard_words_file (design 56 HW1)
+
+    @Test("heard_words_file is off unless a path is given")
+    func heardWordsFile() throws {
+        #expect(try YAMLDecoder().decode(DictationConfig.self, from: "enabled: true").heardWordsFile.isEmpty)
+        #expect(try YAMLDecoder().decode(DictationConfig.self, from: "heard_words_file: ~/a.tsv").heardWordsFile == "~/a.tsv")
+    }
+
     // MARK: - strip_fillers (design 49 FS6)
 
     @Test("a missing strip_fillers key defaults to true")

@@ -218,6 +218,10 @@ struct DictationConfig: Codable, Equatable, Sendable {
     /// refinement/insertion. `true` by default -- the rules only fire where no meaningful reading
     /// exists, so there is nothing for an opt-in to protect.
     var stripFillers: Bool
+    /// `docs/design/56-dictation-heard-words.md` HW1: path of a file of "what is heard, tab, what is
+    /// meant" lines, applied to the confirmed text by `DictationHeardWords` without the LLM. Empty by
+    /// default, which turns it off.
+    var heardWordsFile: String
     /// `docs/design/51-dictation-silence-skip.md` SS7: whether long silences are cut out of the
     /// samples handed to the key-up batch re-decode (VAD-based). `true` by default -- it only
     /// changes how long the user waits after releasing the key; the streaming text, the history
@@ -255,6 +259,7 @@ struct DictationConfig: Codable, Equatable, Sendable {
         case twoPassDecode = "two_pass_decode"
         case batchModel = "batch_model"
         case stripFillers = "strip_fillers"
+        case heardWordsFile = "heard_words_file"
         case skipSilence = "skip_silence"
         case tapToToggle = "tap_to_toggle"
         case refine
@@ -292,6 +297,7 @@ struct DictationConfig: Codable, Equatable, Sendable {
         twoPassDecode: Bool = true,
         batchModel: String = SttConfig.parakeetBatchModel,
         stripFillers: Bool = true,
+        heardWordsFile: String = "",
         skipSilence: Bool = true,
         tapToToggle: Bool = true,
         refine: Bool,
@@ -307,6 +313,7 @@ struct DictationConfig: Codable, Equatable, Sendable {
         self.twoPassDecode = twoPassDecode
         self.batchModel = batchModel
         self.stripFillers = stripFillers
+        self.heardWordsFile = heardWordsFile
         self.skipSilence = skipSilence
         self.tapToToggle = tapToToggle
         self.refine = refine
@@ -359,6 +366,7 @@ struct DictationConfig: Codable, Equatable, Sendable {
             batchModel = Self.default.batchModel
         }
         stripFillers = try container.decodeIfPresent(Bool.self, forKey: .stripFillers) ?? Self.default.stripFillers
+        heardWordsFile = try container.decodeIfPresent(String.self, forKey: .heardWordsFile) ?? Self.default.heardWordsFile
         skipSilence = try container.decodeIfPresent(Bool.self, forKey: .skipSilence) ?? Self.default.skipSilence
         tapToToggle = try container.decodeIfPresent(Bool.self, forKey: .tapToToggle) ?? Self.default.tapToToggle
         refine = try container.decodeIfPresent(Bool.self, forKey: .refine) ?? Self.default.refine
